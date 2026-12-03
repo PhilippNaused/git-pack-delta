@@ -10,23 +10,6 @@ use apple_dust::track_alloc;
 static ALLOCATOR: track_alloc::AllocTracker<std::alloc::System> =
     track_alloc::AllocTracker::system();
 
-fn load_data() -> Vec<Vec<u8>> {
-    use std::io::{Cursor, Read};
-    use tar::Archive;
-    const SAMPLE_DATA: &[u8] = include_bytes!("diff.tar.zst");
-    let cursor = Cursor::new(SAMPLE_DATA);
-    let decompressed = zstd::decode_all(cursor).unwrap();
-    let mut a = Archive::new(Cursor::new(&decompressed));
-    let mut files = vec![];
-    for entry in a.entries().unwrap() {
-        let mut entry = entry.unwrap();
-        let mut buf = Vec::with_capacity(entry.header().size().unwrap() as usize);
-        entry.read_to_end(&mut buf).unwrap();
-        files.push(buf);
-    }
-    files
-}
-
 type HashAlgorithm = hash::CyclicPoly32;
 
 struct FileInfo {
@@ -57,7 +40,7 @@ fn check_alloc(exp: u64) {
 
 #[expect(clippy::too_many_lines)] // ;)
 fn main() {
-    let data = load_data();
+    let data = delta_examples::load_data();
     // files are already sorted oldest to newest
     println!("loaded {} files", data.len());
     w_assert_eq(data.len(), 1456);
@@ -85,6 +68,16 @@ fn main() {
     let duration = start.elapsed();
     println!("computed all delta indices in {:?}", duration);
     check_alloc(322606);
+    let mem_use: &usize = &infos
+        .iter()
+        .filter_map(|x: &FileInfo| {
+            x.index
+                .as_ref()
+                .map(|i: &DeltaIndex<hash::CyclicPoly32>| i.mem_size())
+        })
+        .sum();
+    println!("total memory used for delta indices: {} MiB", mem_use / MB);
+    w_assert_eq(*mem_use / KB, 107413);
     let success = infos.iter().filter(|info| info.index.is_some()).count();
     w_assert_eq(success, infos.len()); // all files should have a valid delta index
     let percent = (success as f64 / infos.len() as f64) * 100.0;
@@ -198,16 +191,17 @@ fn main() {
 /*
 loaded 1456 files
 total original size: 181600 KiB
-computed all delta indices in 20.2666ms
+computed all delta indices in 22.6678ms
 allocated 315.05 MiB
+total memory used for delta indices: 104 MiB
 successfully created delta indices for 1456 (100.00%)
-computed deltas in 260.2246ms
+computed deltas in 242.6993ms
 allocated 410.48 KiB
 found deltas for 1455 (99.93%)
 largest delta size: 14498 bytes
 smallest delta size: 10 bytes
 average delta size: 288.89 bytes
 total size after delta compression: 627 KiB (0.346%)
-decoded deltas in 18.367ms
+decoded deltas in 18.1558ms
 allocated 177.13 MiB
 */

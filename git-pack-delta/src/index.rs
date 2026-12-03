@@ -43,6 +43,12 @@ impl<H: RollingHash> DeltaIndex<H> {
             .filter(move |i| i.hash == hash)
             .map(|i| i.offset)
     }
+
+    /// Returns the memory size of the index in bytes.
+    pub const fn mem_size(&self) -> usize {
+        size_of::<IndexEntry<H>>() * self.entries.capacity()
+            + size_of::<u32>() * self.fan_out.capacity()
+    }
 }
 
 #[derive(Debug)]

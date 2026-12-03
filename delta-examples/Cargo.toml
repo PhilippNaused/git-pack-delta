@@ -9,6 +9,8 @@ rust-version.workspace = true
 version = "0.0.0"
 
 [dependencies]
+tar = "0.4"
+zstd = { version = "0.14", default-features = false }
 
 [dev-dependencies]
 apple-dust = { git = "https://github.com/PhilippNaused/AppleDust.git", branch = "main" }
@@ -16,7 +18,5 @@ git-pack-delta = { path = "../git-pack-delta" }
 indicatif = { version = "0.18", default-features = false }
 rand = "0.10"
 rayon = "1.12"
-tar = "0.4"
-zstd = { version = "0.14", default-features = false }
 
 [lints]
