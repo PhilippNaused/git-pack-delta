@@ -15,6 +15,7 @@
 
 #[macro_use]
 extern crate static_assertions_next;
+extern crate alloc;
 
 mod decode;
 mod encode;

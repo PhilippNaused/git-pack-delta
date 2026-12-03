@@ -2,8 +2,8 @@
 
 use super::{COPY_CMD_FLAG, ZERO_COPY_LEN};
 use crate::varint::{VarintDecodeError, decode_varint};
+use alloc::collections::TryReserveError;
 use core::hint::cold_path;
-use std::collections::TryReserveError;
 use std::io::Cursor;
 
 type Result<T> = core::result::Result<T, DiffDecodeError>;
