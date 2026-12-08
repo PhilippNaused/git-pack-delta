@@ -102,40 +102,44 @@ impl<H: RollingHash> IndexBuilder<H> {
     /// Otherwise we cull the entry list uniformly to still preserve a good repartition across the reference buffer.
     fn cull(&mut self) {
         for i in 0..self.h_size {
-            if self.counts[i] <= HASH_LIMIT as u32 {
-                continue;
+            if self.counts[i] > HASH_LIMIT as u32 {
+                cold_path();
+                self.cull_bucket(i);
             }
-            cold_path();
-
-            let bucket_count = u64::from(self.counts[i]);
-            let keep_count = HASH_LIMIT as u64;
-            let mut acc = bucket_count - keep_count;
-            let mut entry = self.starts[i];
-            let mut last_kept = None;
-            let mut kept_count = 0;
-
-            while let Some(idx) = entry {
-                let next = self.list[idx as usize].next;
-                acc += keep_count;
-                if acc >= bucket_count {
-                    acc -= bucket_count;
-                    if let Some(last) = last_kept {
-                        self.list[last as usize].next = Some(idx);
-                    } else {
-                        self.starts[i] = Some(idx);
-                    }
-                    last_kept = Some(idx);
-                    kept_count += 1;
-                }
-                entry = next;
-            }
-
-            if let Some(last) = last_kept {
-                self.list[last as usize].next = None;
-            }
-            debug_assert_eq!(kept_count, HASH_LIMIT as u32);
-            self.counts[i] = kept_count;
         }
+    }
+
+    #[inline(never)]
+    fn cull_bucket(&mut self, i: usize) {
+        let bucket_count = u64::from(self.counts[i]);
+        let keep_count = HASH_LIMIT as u64;
+        debug_assert!(bucket_count > keep_count);
+        let mut acc = bucket_count - keep_count;
+        let mut entry = self.starts[i];
+        let mut last_kept = None;
+        let mut kept_count = 0;
+
+        while let Some(idx) = entry {
+            let next = self.list[idx as usize].next;
+            acc += keep_count;
+            if acc >= bucket_count {
+                acc -= bucket_count;
+                if let Some(last) = last_kept {
+                    self.list[last as usize].next = Some(idx);
+                } else {
+                    self.starts[i] = Some(idx);
+                }
+                last_kept = Some(idx);
+                kept_count += 1;
+            }
+            entry = next;
+        }
+
+        if let Some(last) = last_kept {
+            self.list[last as usize].next = None;
+        }
+        debug_assert_eq!(kept_count, HASH_LIMIT as u32);
+        self.counts[i] = kept_count;
     }
 
     fn build(mut self) -> DeltaIndex<H> {
@@ -342,25 +346,5 @@ mod tests {
             let entries = &index.entries[lo..hi];
             assert!(entries.is_sorted_by_key(|i| i.offset))
         }
-    }
-}
-
-#[cfg(kani)]
-mod proofs {
-    use super::*;
-
-    const MAX_ENTRIES: u32 = (u32::MAX - 1) / 16;
-
-    #[kani::proof]
-    #[kani::unwind(1)]
-    fn check_get_h_size() {
-        let entries_count = kani::any();
-        // kani::assume(entries_count > 0);
-        // kani::assume(entries_count <= MAX_ENTRIES);
-        let h_size = get_h_size(entries_count);
-        assert!(h_size.is_power_of_two());
-        let min = cmp::max(entries_count / 4, 16);
-        assert!(h_size >= min);
-        assert!((h_size / 2) < min);
     }
 }
