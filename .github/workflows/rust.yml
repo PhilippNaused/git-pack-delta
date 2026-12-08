@@ -18,9 +18,9 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          # - ubuntu-26.04-arm
-          # - windows-latest
-          # - macos-latest
+          - ubuntu-26.04-arm
+          - windows-latest
+          - macos-latest
     runs-on: ${{ matrix.os }}
     name: Run Tests on ${{ matrix.os }}
 
