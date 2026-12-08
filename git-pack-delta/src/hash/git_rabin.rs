@@ -10,7 +10,6 @@ pub struct GitRabin(u32);
 
 impl super::RollingHash for GitRabin {
     const WINDOW: usize = RABIN_WINDOW;
-    type H = u32;
     #[inline]
     fn from_slice(data: &[u8]) -> Self {
         Self(get_hash(data))
@@ -23,24 +22,16 @@ impl super::RollingHash for GitRabin {
         }
     }
     #[inline]
-    fn empty() -> Self::H {
-        !0
-    }
-    #[inline]
-    fn value(&self) -> Self::H {
+    fn value(&self) -> u32 {
         self.0
     }
     #[inline]
-    fn value_from_slice(data: &[u8]) -> Self::H {
+    fn value_from_slice(data: &[u8]) -> u32 {
         get_hash(data)
     }
     #[inline]
     fn reset_with(&mut self, data: &[u8]) {
         self.0 = get_hash(data)
-    }
-    #[inline]
-    fn apply_mask(hash: Self::H, mask: u32) -> usize {
-        (hash & mask) as usize
     }
 }
 

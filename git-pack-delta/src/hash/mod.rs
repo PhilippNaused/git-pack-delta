@@ -7,15 +7,20 @@ pub use git_rabin::GitRabin;
 
 pub trait RollingHash {
     const WINDOW: usize;
-    type H: Eq + Clone + Copy + core::fmt::Debug;
-    fn empty() -> Self::H;
-    fn value(&self) -> Self::H;
+    fn value(&self) -> u32;
     fn from_slice(data: &[u8]) -> Self;
     fn reset_with(&mut self, data: &[u8]);
     fn roll_once(&mut self, new: u8, old: u8);
-    fn value_from_slice(data: &[u8]) -> Self::H;
-    fn apply_mask(hash: Self::H, mask: u32) -> usize;
+    fn value_from_slice(data: &[u8]) -> u32;
 }
+
+#[inline]
+const fn reduce(h: u64) -> u32 {
+    const GOLDEN_RATIO: u64 = 0x9e3779b97f4a7c15;
+    (h.wrapping_mul(GOLDEN_RATIO) >> 32) as u32
+}
+
+pub const INVALID_HASH: u32 = !0;
 
 #[cfg(test)]
 mod tests {
@@ -55,7 +60,7 @@ mod tests {
             assert_eq!(compare, compare2);
             assert_eq!(new_value, compare2);
             assert_eq!(new_value, compare2);
-            assert_ne!(new_value, H::empty());
+            assert_ne!(new_value, INVALID_HASH);
             i += 1;
         }
     }

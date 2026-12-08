@@ -1,24 +1,26 @@
 //! <https://github.com/git/git/blob/master/diff-delta.c>
 
+use crate::hash::INVALID_HASH;
 use crate::hash::RollingHash;
 use core::cmp;
 use core::hint::cold_path;
+use core::marker::PhantomData;
 
 /// maximum hash entry list for the same hash bucket
 const HASH_LIMIT: usize = 64;
 
 /// Entry in the rabin hash table
 #[derive(Debug)]
-pub(crate) struct IndexEntry<H: RollingHash> {
+pub(crate) struct IndexEntry {
     /// offset into the buffer
     pub(crate) offset: u32,
     /// rabin fingerprint of the values starting at `offset`
-    pub(crate) hash: H::H,
+    pub(crate) hash: u32,
 }
 
-impl<H: RollingHash> Copy for IndexEntry<H> {}
+impl Copy for IndexEntry {}
 
-impl<H: RollingHash> Clone for IndexEntry<H> {
+impl Clone for IndexEntry {
     fn clone(&self) -> Self {
         *self
     }
@@ -26,15 +28,16 @@ impl<H: RollingHash> Clone for IndexEntry<H> {
 
 #[derive(Debug)]
 pub struct DeltaIndex<H: RollingHash> {
-    entries: Vec<IndexEntry<H>>,
+    entries: Vec<IndexEntry>,
     fan_out: Vec<u32>,
     hash_mask: u32,
+    _p: PhantomData<H>,
 }
 
 impl<H: RollingHash> DeltaIndex<H> {
     /// Iterates over all offsets in the index that matches a given hash value.
-    pub(crate) fn iter_offsets(&self, hash: H::H) -> impl Iterator<Item = u32> {
-        let h_idx = H::apply_mask(hash, self.hash_mask);
+    pub(crate) fn iter_offsets(&self, hash: u32) -> impl Iterator<Item = u32> {
+        let h_idx = (hash & self.hash_mask) as usize;
         let lo = self.fan_out[h_idx] as usize;
         let hi = self.fan_out[h_idx + 1] as usize;
         debug_assert!(lo <= hi);
@@ -46,29 +49,29 @@ impl<H: RollingHash> DeltaIndex<H> {
 
     /// Returns the memory size of the index in bytes.
     pub const fn mem_size(&self) -> usize {
-        size_of::<IndexEntry<H>>() * self.entries.capacity()
+        size_of::<IndexEntry>() * self.entries.capacity()
             + size_of::<u32>() * self.fan_out.capacity()
     }
 }
 
 #[derive(Debug)]
-struct UnpackedEntry<H: RollingHash> {
-    entry: IndexEntry<H>,
+struct UnpackedEntry {
+    entry: IndexEntry,
     next: Option<u32>,
 }
 
 #[derive(Debug)]
-struct IndexBuilder<H: RollingHash> {
+struct IndexBuilder {
     h_size: usize,
     /// linked lists of entries
-    list: Vec<UnpackedEntry<H>>,
+    list: Vec<UnpackedEntry>,
     /// start index of each linked list
     starts: Vec<Option<u32>>,
     /// length of each linked list
     counts: Vec<u32>,
 }
 
-impl<H: RollingHash> IndexBuilder<H> {
+impl IndexBuilder {
     fn new(size: usize, h_size: usize) -> Self {
         Self {
             h_size,
@@ -78,13 +81,13 @@ impl<H: RollingHash> IndexBuilder<H> {
         }
     }
 
-    fn push(&mut self, hash: H::H, offset: u32) {
-        let h_index = H::apply_mask(hash, (self.h_size - 1) as u32);
+    fn push(&mut self, hash: u32, offset: u32) {
+        let h_index = (hash & (self.h_size - 1) as u32) as usize;
         let last_idx = self.starts[h_index];
         if let Some(idx) = last_idx {
             debug_assert_eq!(
-                H::apply_mask(self.list[idx as usize].entry.hash, (self.h_size - 1) as u32),
-                h_index
+                self.list[idx as usize].entry.hash & (self.h_size - 1) as u32,
+                h_index as u32
             );
         }
         self.starts[h_index] = Some(self.list.len() as u32);
@@ -142,7 +145,7 @@ impl<H: RollingHash> IndexBuilder<H> {
         self.counts[i] = kept_count;
     }
 
-    fn build(mut self) -> DeltaIndex<H> {
+    fn build<H: RollingHash>(mut self) -> DeltaIndex<H> {
         self.cull();
 
         debug_assert_eq!(self.h_size + 1, self.counts.len());
@@ -170,10 +173,11 @@ impl<H: RollingHash> IndexBuilder<H> {
         debug_assert_eq!(packed_hashes.len(), expected_entries);
         fan_out[h_size] = packed_hashes.len() as u32; // Sentinel value to indicate the length of the last hash bucket
 
-        DeltaIndex {
+        DeltaIndex::<H> {
             entries: packed_hashes,
             fan_out,
             hash_mask: (h_size - 1) as u32,
+            _p: PhantomData,
         }
     }
 }
@@ -216,7 +220,7 @@ pub fn create_delta_index_custom_stride<H: RollingHash>(
     // linked lists of entries
     let mut builder = IndexBuilder::new(entries_count as usize, h_size);
 
-    let mut prev_hash = H::empty();
+    let mut prev_hash = INVALID_HASH;
 
     // iterate backward over the source buffer and fill the hash table with fingerprints
     let mut pos: u32 = (entries_count - 1) * H::WINDOW as u32;
@@ -227,6 +231,7 @@ pub fn create_delta_index_custom_stride<H: RollingHash>(
         let window = &base[window_start..window_end];
         let offset = pos + H::WINDOW as u32;
         let hash = H::value_from_slice(window);
+        debug_assert_ne!(hash, INVALID_HASH);
         if hash == prev_hash {
             // keep the lowest of consecutive identical blocks
             let last = builder.list.last_mut().unwrap();
@@ -258,13 +263,13 @@ mod tests {
 
     #[test]
     fn index_builder_packs_entries_by_bucket() {
-        let mut builder = IndexBuilder::<crate::hash::CyclicPoly32>::new(4, 4);
+        let mut builder = IndexBuilder::new(4, 4);
         builder.push(0, 40);
         builder.push(1, 10);
         builder.push(5, 20);
         builder.push(2, 30);
 
-        let index = builder.build();
+        let index = builder.build::<crate::DefaultHash>();
 
         assert_eq!(index.fan_out, [0, 1, 3, 4, 4]);
         assert_eq!(
@@ -279,12 +284,12 @@ mod tests {
 
     #[test]
     fn index_builder_culls_overfull_bucket_evenly() {
-        let mut builder = IndexBuilder::<crate::hash::CyclicPoly32>::new(128, 16);
+        let mut builder = IndexBuilder::new(128, 16);
         for offset in 0..128 {
             builder.push(1, offset);
         }
 
-        let index = builder.build();
+        let index = builder.build::<crate::DefaultHash>();
 
         let expected = (0..HASH_LIMIT)
             .map(|i| 127 - (i * 2) as u32)
@@ -294,24 +299,24 @@ mod tests {
 
     #[test]
     fn index_builder_culls_bucket_one_entry_over_limit() {
-        let mut builder = IndexBuilder::<crate::hash::CyclicPoly32>::new(HASH_LIMIT + 1, 16);
+        let mut builder = IndexBuilder::new(HASH_LIMIT + 1, 16);
         for offset in 0..=HASH_LIMIT as u32 {
             builder.push(1, offset);
         }
 
-        let index = builder.build();
+        let index = builder.build::<crate::DefaultHash>();
 
         assert_eq!(index.iter_offsets(1).count(), HASH_LIMIT);
     }
 
     #[test]
     fn delta_index_iter_offsets_filters_hashes_in_same_bucket() {
-        let mut builder = IndexBuilder::<crate::hash::CyclicPoly32>::new(3, 4);
+        let mut builder = IndexBuilder::new(3, 4);
         builder.push(1, 10);
         builder.push(5, 20);
         builder.push(1, 30);
 
-        let index = builder.build();
+        let index = builder.build::<crate::DefaultHash>();
 
         assert_eq!(index.iter_offsets(1).collect::<Vec<_>>(), [30, 10]);
         assert_eq!(index.iter_offsets(5).collect::<Vec<_>>(), [20]);

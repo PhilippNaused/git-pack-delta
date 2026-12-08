@@ -1,4 +1,5 @@
 use super::RollingHash;
+use super::reduce;
 use core::fmt::Debug;
 
 pub struct CyclicPoly32(cyclic_poly_23::CyclicPoly32);
@@ -18,13 +19,8 @@ impl Debug for CyclicPoly64 {
 
 impl RollingHash for CyclicPoly32 {
     const WINDOW: usize = 16;
-    type H = u32;
     #[inline]
-    fn empty() -> Self::H {
-        0
-    }
-    #[inline]
-    fn value(&self) -> Self::H {
+    fn value(&self) -> u32 {
         self.0.value()
     }
     #[inline]
@@ -43,25 +39,16 @@ impl RollingHash for CyclicPoly32 {
         self.0.rotate(old, new);
     }
     #[inline]
-    fn value_from_slice(data: &[u8]) -> Self::H {
+    fn value_from_slice(data: &[u8]) -> u32 {
         cyclic_poly_23::CyclicPoly32::calculate(data)
-    }
-    #[inline]
-    fn apply_mask(hash: Self::H, mask: u32) -> usize {
-        (hash & mask) as usize
     }
 }
 
 impl RollingHash for CyclicPoly64 {
     const WINDOW: usize = 16;
-    type H = u64;
     #[inline]
-    fn empty() -> Self::H {
-        0
-    }
-    #[inline]
-    fn value(&self) -> Self::H {
-        self.0.value()
+    fn value(&self) -> u32 {
+        reduce(self.0.value())
     }
     #[inline]
     fn from_slice(data: &[u8]) -> Self {
@@ -79,11 +66,7 @@ impl RollingHash for CyclicPoly64 {
         self.0.rotate(old, new);
     }
     #[inline]
-    fn value_from_slice(data: &[u8]) -> Self::H {
-        cyclic_poly_23::CyclicPoly64::calculate(data)
-    }
-    #[inline]
-    fn apply_mask(hash: Self::H, mask: u32) -> usize {
-        (hash & mask as u64) as usize
+    fn value_from_slice(data: &[u8]) -> u32 {
+        reduce(cyclic_poly_23::CyclicPoly64::calculate(data))
     }
 }
