@@ -242,16 +242,9 @@ pub fn create_delta_index_custom_stride<H: RollingHash>(
 }
 
 /// Returns the smallest power of two that is `>= max(entries_count / 4, 16)`
-fn get_h_size(entries_count: u32) -> u32 {
+pub(crate) fn get_h_size(entries_count: u32) -> u32 {
     // git uses a for loop for this.
-    // this only has one branch.
-    let m = cmp::max(entries_count / 4, 16);
-    if m.is_power_of_two() {
-        cold_path();
-        m
-    } else {
-        m.isolate_highest_one() << 1
-    }
+    (entries_count / 4).max(16).next_power_of_two()
 }
 
 #[cfg(test)]
