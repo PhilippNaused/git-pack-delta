@@ -2,7 +2,6 @@ mod cyclic_poly;
 mod git_rabin;
 
 pub use cyclic_poly::CyclicPoly32;
-pub use cyclic_poly::CyclicPoly64;
 pub use git_rabin::GitRabin;
 
 pub trait RollingHash {
@@ -11,12 +10,6 @@ pub trait RollingHash {
     fn reset_with(&mut self, data: &[u8]);
     fn roll_once(&mut self, new: u8, old: u8);
     fn value_from_slice(data: &[u8]) -> u32;
-}
-
-#[inline]
-const fn reduce(h: u64) -> u32 {
-    const GOLDEN_RATIO: u64 = 0x9e3779b97f4a7c15;
-    (h.wrapping_mul(GOLDEN_RATIO) >> 32) as u32
 }
 
 pub const INVALID_HASH: u32 = !0;
@@ -40,11 +33,6 @@ mod tests {
     }
 
     #[test]
-    fn verify_rolling_cyclic_poly_64() {
-        verify_rolling::<CyclicPoly64>();
-    }
-
-    #[test]
     fn count_collisions_git_rabin() {
         verify_hash_collisions::<GitRabin>(0, 101);
     }
@@ -52,11 +40,6 @@ mod tests {
     #[test]
     fn count_collisions_cyclic_poly_32() {
         verify_hash_collisions::<CyclicPoly32>(0, 85);
-    }
-
-    #[test]
-    fn count_collisions_cyclic_poly_64() {
-        verify_hash_collisions::<CyclicPoly64>(0, 96);
     }
 
     fn verify_hash_collisions<H: RollingHash>(exp: u32, exp2: u32) {

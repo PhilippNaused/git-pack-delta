@@ -334,11 +334,6 @@ mod tests {
         new_delta_index_inner::<crate::hash::CyclicPoly32>();
     }
 
-    #[test]
-    fn new_delta_index_cyclic_poly64() {
-        new_delta_index_inner::<crate::hash::CyclicPoly64>();
-    }
-
     fn new_delta_index_inner<H: RollingHash>() {
         let base = SAMPLE_DATA;
         let index = create_delta_index_custom::<H>(base).unwrap();

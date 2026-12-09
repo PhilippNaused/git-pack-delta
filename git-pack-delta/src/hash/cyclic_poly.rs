@@ -1,20 +1,12 @@
 use super::HASH_WINDOW_SIZE;
 use super::RollingHash;
-use super::reduce;
 use core::fmt::Debug;
 
 pub struct CyclicPoly32(cyclic_poly_23::CyclicPoly32);
-pub struct CyclicPoly64(cyclic_poly_23::CyclicPoly64);
 
 impl Debug for CyclicPoly32 {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_tuple("CyclicPoly32").field(&self.value()).finish()
-    }
-}
-
-impl Debug for CyclicPoly64 {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_tuple("CyclicPoly64").field(&self.value()).finish()
     }
 }
 
@@ -41,31 +33,5 @@ impl RollingHash for CyclicPoly32 {
     #[inline]
     fn value_from_slice(data: &[u8]) -> u32 {
         cyclic_poly_23::CyclicPoly32::calculate(data)
-    }
-}
-
-impl RollingHash for CyclicPoly64 {
-    #[inline]
-    fn value(&self) -> u32 {
-        reduce(self.0.value())
-    }
-    #[inline]
-    fn from_slice(data: &[u8]) -> Self {
-        let mut s = cyclic_poly_23::CyclicPoly64::new(HASH_WINDOW_SIZE);
-        s.update(data);
-        Self(s)
-    }
-    #[inline]
-    fn reset_with(&mut self, data: &[u8]) {
-        self.0.reset_hash();
-        self.0.update(data);
-    }
-    #[inline]
-    fn roll_once(&mut self, new: u8, old: u8) {
-        self.0.rotate(old, new);
-    }
-    #[inline]
-    fn value_from_slice(data: &[u8]) -> u32 {
-        reduce(cyclic_poly_23::CyclicPoly64::calculate(data))
     }
 }

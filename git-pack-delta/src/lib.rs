@@ -131,11 +131,6 @@ mod tests {
     }
 
     #[test]
-    fn test_round_trip_cyclic_poly64() {
-        test_round_trip::<hash::CyclicPoly64>(130);
-    }
-
-    #[test]
     fn example1() {
         let base = "This is a pure rust implementation of Git's delta compression algorithm.";
         let target = base.replace("Git", "git");
