@@ -182,7 +182,7 @@ impl IndexBuilder {
 
 /// Creates a delta hash index from a base buffer using a specified hash algorithm.
 ///
-/// Returns [`None`] if `base` is too small (`base.len()` < [`RollingHash::WINDOW`]).
+/// Returns [`None`] if `base` is too small (`base.len()` < [`HASH_WINDOW_SIZE`]).
 pub fn create_delta_index_custom(base: &[u8]) -> Option<DeltaIndex> {
     create_delta_index_custom_stride(base, 16)
 }
@@ -192,7 +192,7 @@ pub fn create_delta_index_custom(base: &[u8]) -> Option<DeltaIndex> {
 /// Smaller values for `stride` improve compression, but use more memory.
 /// [`create_delta_index_custom`] uses a stride of `16`.
 ///
-/// Returns [`None`] if `base` is too small (`base.len()` < [`RollingHash::WINDOW`]).
+/// Returns [`None`] if `base` is too small (`base.len()` < [`HASH_WINDOW_SIZE`]).
 ///
 /// # Panic
 ///

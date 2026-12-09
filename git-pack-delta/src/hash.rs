@@ -124,7 +124,7 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    const SAMPLE_DATA: &[u8] = include_bytes!("../../tests/data/diff-delta.c");
+    const SAMPLE_DATA: &[u8] = include_bytes!("../tests/data/diff-delta.c");
 
     #[test]
     fn seed_regression() {
@@ -140,7 +140,7 @@ mod tests {
     ))]
     #[test]
     fn seed_avx512_matches_scalar() {
-        const SAMPLE_DATA: &[u8] = include_bytes!("../../tests/data/diff-delta.c");
+        const SAMPLE_DATA: &[u8] = include_bytes!("../tests/data/diff-delta.c");
         let windows = SAMPLE_DATA.array_windows::<SIZE>();
         for window in windows {
             unsafe {
@@ -155,7 +155,7 @@ mod tests {
     ))]
     #[test]
     fn seed_avx2_matches_scalar() {
-        const SAMPLE_DATA: &[u8] = include_bytes!("../../tests/data/diff-delta.c");
+        const SAMPLE_DATA: &[u8] = include_bytes!("../tests/data/diff-delta.c");
         let windows = SAMPLE_DATA.array_windows::<SIZE>();
         for window in windows {
             unsafe {
