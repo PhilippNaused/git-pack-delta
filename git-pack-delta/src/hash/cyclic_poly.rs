@@ -1,3 +1,4 @@
+use super::HASH_WINDOW_SIZE;
 use super::RollingHash;
 use super::reduce;
 use core::fmt::Debug;
@@ -18,14 +19,13 @@ impl Debug for CyclicPoly64 {
 }
 
 impl RollingHash for CyclicPoly32 {
-    const WINDOW: usize = 16;
     #[inline]
     fn value(&self) -> u32 {
         self.0.value()
     }
     #[inline]
     fn from_slice(data: &[u8]) -> Self {
-        let mut s = cyclic_poly_23::CyclicPoly32::new(Self::WINDOW);
+        let mut s = cyclic_poly_23::CyclicPoly32::new(HASH_WINDOW_SIZE);
         s.update(data);
         Self(s)
     }
@@ -45,14 +45,13 @@ impl RollingHash for CyclicPoly32 {
 }
 
 impl RollingHash for CyclicPoly64 {
-    const WINDOW: usize = 16;
     #[inline]
     fn value(&self) -> u32 {
         reduce(self.0.value())
     }
     #[inline]
     fn from_slice(data: &[u8]) -> Self {
-        let mut s = cyclic_poly_23::CyclicPoly64::new(Self::WINDOW);
+        let mut s = cyclic_poly_23::CyclicPoly64::new(HASH_WINDOW_SIZE);
         s.update(data);
         Self(s)
     }

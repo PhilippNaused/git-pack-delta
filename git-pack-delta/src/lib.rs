@@ -50,7 +50,7 @@ pub fn write_delta_to_vec<H: RollingHash>(
 ) -> Option<Vec<u8>> {
     const MAX_INITIAL_CAP: usize = 8192; // same as git
     let mut initial_cap = MAX_INITIAL_CAP.min(target.len() / 2);
-    let max_op_size = 5 + 5 + 1 + H::WINDOW + 7;
+    let max_op_size = 5 + 5 + 1 + hash::HASH_WINDOW_SIZE + 7;
     if initial_cap >= max_output_len {
         initial_cap = max_output_len + max_op_size + 1;
     }

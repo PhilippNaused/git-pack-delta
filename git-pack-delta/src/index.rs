@@ -1,5 +1,6 @@
 //! <https://github.com/git/git/blob/master/diff-delta.c>
 
+use crate::hash::HASH_WINDOW_SIZE;
 use crate::hash::INVALID_HASH;
 use crate::hash::RollingHash;
 use core::cmp;
@@ -210,7 +211,7 @@ pub fn create_delta_index_custom_stride<H: RollingHash>(
     }
     // The delta format can't encode offsets into base buffer with more than 32 bits.
     const MAX_SIZE: usize = u32::MAX as usize;
-    let entries_count = ((cmp::min(base_len, MAX_SIZE) - 1) / H::WINDOW) as u32;
+    let entries_count = ((cmp::min(base_len, MAX_SIZE) - 1) / HASH_WINDOW_SIZE) as u32;
     if entries_count == 0 {
         return None;
     }
@@ -223,13 +224,13 @@ pub fn create_delta_index_custom_stride<H: RollingHash>(
     let mut prev_hash = INVALID_HASH;
 
     // iterate backward over the source buffer and fill the hash table with fingerprints
-    let mut pos: u32 = (entries_count - 1) * H::WINDOW as u32;
+    let mut pos: u32 = (entries_count - 1) * HASH_WINDOW_SIZE as u32;
     loop {
         let window_start = (pos + 1) as usize;
-        let window_end = window_start + H::WINDOW;
+        let window_end = window_start + HASH_WINDOW_SIZE;
         debug_assert!(window_end <= base_len);
         let window = &base[window_start..window_end];
-        let offset = pos + H::WINDOW as u32;
+        let offset = pos + HASH_WINDOW_SIZE as u32;
         let hash = H::value_from_slice(window);
         debug_assert_ne!(hash, INVALID_HASH);
         if hash == prev_hash {

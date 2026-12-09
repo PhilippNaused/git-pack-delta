@@ -6,7 +6,6 @@ pub use cyclic_poly::CyclicPoly64;
 pub use git_rabin::GitRabin;
 
 pub trait RollingHash {
-    const WINDOW: usize;
     fn value(&self) -> u32;
     fn from_slice(data: &[u8]) -> Self;
     fn reset_with(&mut self, data: &[u8]);
@@ -21,6 +20,7 @@ const fn reduce(h: u64) -> u32 {
 }
 
 pub const INVALID_HASH: u32 = !0;
+pub const HASH_WINDOW_SIZE: usize = 16;
 
 #[cfg(test)]
 mod tests {
@@ -61,7 +61,7 @@ mod tests {
 
     fn verify_hash_collisions<H: RollingHash>(exp: u32, exp2: u32) {
         let data = SAMPLE_DATA;
-        let size = H::WINDOW;
+        let size = HASH_WINDOW_SIZE;
         let mut collisions = 0;
         let mut hashes: HashMap<u32, Vec<usize>> = HashMap::new();
         let mut buckets: HashMap<u32, u32> = HashMap::new();
@@ -97,7 +97,7 @@ mod tests {
     }
 
     fn verify_rolling<H: RollingHash>() {
-        let size = H::WINDOW;
+        let size = HASH_WINDOW_SIZE;
         let data = SAMPLE_DATA;
         let mut rolling = H::from_slice(&data[..size]);
         let mut i = size;

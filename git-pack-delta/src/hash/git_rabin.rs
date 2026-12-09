@@ -2,6 +2,7 @@ pub const RABIN_WINDOW: usize = 16;
 pub const MAX_HASH_VALUE: u32 = u32::MAX >> 1;
 const RABIN_SHIFT: u32 = 23;
 
+const_assert!(RABIN_WINDOW == super::HASH_WINDOW_SIZE);
 const_assert!((MAX_HASH_VALUE >> RABIN_SHIFT) < (T.len() as u32));
 
 #[derive(Debug)]
@@ -9,7 +10,6 @@ const_assert!((MAX_HASH_VALUE >> RABIN_SHIFT) < (T.len() as u32));
 pub struct GitRabin(u32);
 
 impl super::RollingHash for GitRabin {
-    const WINDOW: usize = RABIN_WINDOW;
     #[inline]
     fn from_slice(data: &[u8]) -> Self {
         Self(get_hash(data))
@@ -52,7 +52,7 @@ const fn remove_from_hash(val: &mut u32, b: u8) {
 }
 
 fn get_hash(data: &[u8]) -> u32 {
-    debug_assert!(data.len() == RABIN_WINDOW);
+    assert!(data.len() == RABIN_WINDOW);
     let mut val = 0;
     for &b in data {
         unsafe {
