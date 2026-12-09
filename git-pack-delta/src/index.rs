@@ -325,13 +325,8 @@ mod tests {
     }
 
     #[test]
-    fn new_delta_index_git_rabin() {
-        new_delta_index_inner::<crate::hash::GitRabin>();
-    }
-
-    #[test]
-    fn new_delta_index_cyclic_poly32() {
-        new_delta_index_inner::<crate::hash::CyclicPoly32>();
+    fn new_delta_index_fnv() {
+        new_delta_index_inner::<crate::hash::FNV>();
     }
 
     fn new_delta_index_inner<H: RollingHash>() {

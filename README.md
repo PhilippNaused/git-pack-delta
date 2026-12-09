@@ -15,4 +15,4 @@ let target2 = git_pack_delta::patch_delta(base.as_bytes(), &delta).unwrap();
 assert_eq!(target.as_bytes(), target2);
 ```
 
-Includes extra features such as faster hash algorithms, calculating delta length without encoding, and SIMD-acceleration.
+Includes extra features such as a faster hash algorithm, calculating delta length without memory allocation, and SIMD-acceleration.

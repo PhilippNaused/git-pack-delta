@@ -13,8 +13,8 @@
 // TODO: make std optional when Cursor becomes stable in core.
 // #![cfg_attr(not(feature = "std"), no_std)]
 
-#[macro_use]
-extern crate static_assertions_next;
+// #[macro_use]
+// extern crate static_assertions_next;
 extern crate alloc;
 
 mod decode;
@@ -121,18 +121,8 @@ mod tests {
     const SAMPLE_DATA: &str = include_str!("../tests/data/diff-delta.c");
 
     #[test]
-    fn test_round_trip_rabin() {
-        test_round_trip::<hash::GitRabin>(130);
-    }
-
-    #[test]
     fn test_round_trip_fnv() {
         test_round_trip::<hash::FNV>(130);
-    }
-
-    #[test]
-    fn test_round_trip_cyclic_poly32() {
-        test_round_trip::<hash::CyclicPoly32>(130);
     }
 
     #[test]

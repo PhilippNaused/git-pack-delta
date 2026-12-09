@@ -22,12 +22,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "autocfg"
-version = "1.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
-
-[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -108,15 +102,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
-name = "cyclic-poly-23"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aacf446ec26d1490555013d1270b7b2c8701c53106d96e9c7c1d2b6151225dc5"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
 name = "delta-examples"
 version = "0.0.0"
 dependencies = [
@@ -183,9 +168,7 @@ dependencies = [
 name = "git-pack-delta"
 version = "0.0.6"
 dependencies = [
- "cyclic-poly-23",
  "rand",
- "static_assertions_next",
  "thiserror",
  "yare",
 ]
@@ -222,15 +205,6 @@ name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
-
-[[package]]
-name = "num-traits"
-version = "0.2.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
-dependencies = [
- "autocfg",
-]
 
 [[package]]
 name = "pkg-config"

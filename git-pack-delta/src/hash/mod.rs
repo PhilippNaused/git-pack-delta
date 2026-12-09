@@ -1,10 +1,6 @@
-mod cyclic_poly;
 mod fnv;
-mod git_rabin;
 
-pub use cyclic_poly::CyclicPoly32;
 pub use fnv::FNV;
-pub use git_rabin::GitRabin;
 
 pub trait RollingHash {
     fn value(&self) -> u32;
@@ -25,33 +21,13 @@ mod tests {
     const SAMPLE_DATA: &[u8] = include_bytes!("../../tests/data/diff-delta.c");
 
     #[test]
-    fn verify_rolling_git_rabin() {
-        verify_rolling::<GitRabin>();
-    }
-
-    #[test]
     fn verify_rolling_fnv() {
         verify_rolling::<FNV>();
     }
 
     #[test]
-    fn verify_rolling_cyclic_poly_32() {
-        verify_rolling::<CyclicPoly32>();
-    }
-
-    #[test]
-    fn count_collisions_git_rabin() {
-        verify_hash_collisions::<GitRabin>(0, 101);
-    }
-
-    #[test]
     fn count_collisions_fnv() {
         verify_hash_collisions::<FNV>(0, 95);
-    }
-
-    #[test]
-    fn count_collisions_cyclic_poly_32() {
-        verify_hash_collisions::<CyclicPoly32>(0, 85);
     }
 
     fn verify_hash_collisions<H: RollingHash>(exp: u32, exp2: u32) {
