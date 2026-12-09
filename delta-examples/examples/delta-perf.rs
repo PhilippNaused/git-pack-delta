@@ -1,6 +1,6 @@
 //! This example demonstrates computing delta indices and finding optimal deltas for a set of files.
 //! The example data contains 1457 revisions of the file `diff.c` from <https://github.com/git/git/blob/master/diff.c>
-use git_pack_delta::{DeltaIndex, hash};
+use git_pack_delta::DeltaIndex;
 use rayon::prelude::*;
 use std::time::Instant;
 
@@ -10,7 +10,7 @@ use apple_dust::track_alloc;
 static ALLOCATOR: track_alloc::AllocTracker<std::alloc::System> =
     track_alloc::AllocTracker::system();
 
-type HashAlgorithm = hash::CyclicPoly32;
+type HashAlgorithm = git_pack_delta::DefaultHash;
 
 struct FileInfo {
     data: Vec<u8>,

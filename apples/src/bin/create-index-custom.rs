@@ -11,11 +11,6 @@ fn main() -> Result<(), std::io::Error> {
     BenchmarkBuilder::default()
         .add_function(
             base,
-            |base| git_pack_delta::create_delta_index_custom::<hash::GitRabin>(base),
-            "GitRabin",
-        )
-        .add_function(
-            base,
             |base| git_pack_delta::create_delta_index_custom::<hash::CyclicPoly32>(base),
             "CyclicPoly32",
         )
@@ -23,6 +18,11 @@ fn main() -> Result<(), std::io::Error> {
             base,
             |base| git_pack_delta::create_delta_index_custom::<hash::CyclicPoly64>(base),
             "CyclicPoly64",
+        )
+        .add_function(
+            base,
+            |base| git_pack_delta::create_delta_index_custom::<hash::GitRabin>(base),
+            "GitRabin",
         )
         .run()
 }

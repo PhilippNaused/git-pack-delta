@@ -17,7 +17,7 @@ fn main() -> Result<(), std::io::Error> {
             "create_delta_index",
         )
         .add_function(
-            (base, &target, index),
+            (base, &target, &index),
             |(base, target, index)| {
                 git_pack_delta::write_delta_to_vec(base, index, target, usize::MAX).unwrap()
             },

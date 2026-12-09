@@ -1,3 +1,4 @@
+# cspell:ignore Ctarget
 [build]
 # uncomment this for benchmarking:
-# rustflags = ["-C", "target-cpu=native"]
+# rustflags = ["-Ctarget-cpu=native"]

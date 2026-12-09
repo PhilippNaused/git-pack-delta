@@ -15,13 +15,6 @@ fn main() -> Result<(), std::io::Error> {
 
     BenchmarkBuilder::default()
         .add_function(
-            (base, &target, &index1),
-            |(src, target, index)| {
-                git_pack_delta::write_delta_to_vec(src, index, target, usize::MAX).unwrap()
-            },
-            "GitRabin",
-        )
-        .add_function(
             (base, &target, &index2),
             |(src, target, index)| {
                 git_pack_delta::write_delta_to_vec(src, index, target, usize::MAX).unwrap()
@@ -34,6 +27,13 @@ fn main() -> Result<(), std::io::Error> {
                 git_pack_delta::write_delta_to_vec(src, index, target, usize::MAX).unwrap()
             },
             "CyclicPoly64",
+        )
+        .add_function(
+            (base, &target, &index1),
+            |(src, target, index)| {
+                git_pack_delta::write_delta_to_vec(src, index, target, usize::MAX).unwrap()
+            },
+            "GitRabin",
         )
         .add_function(
             (base, &target, &index1),

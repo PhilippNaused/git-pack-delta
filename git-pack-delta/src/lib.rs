@@ -24,7 +24,7 @@ mod index;
 pub mod match_bytes;
 pub mod varint;
 
-type DefaultHash = hash::CyclicPoly32;
+pub type DefaultHash = hash::CyclicPoly32;
 
 const COPY_CMD_FLAG: u8 = 0x80;
 const ZERO_COPY_LEN: u32 = 0x10000;

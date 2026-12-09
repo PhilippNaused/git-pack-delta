@@ -10,6 +10,7 @@ version = "0.0.0"
 
 [dependencies]
 apple-dust = { git = "https://github.com/PhilippNaused/AppleDust.git", branch = "main" }
+delta-examples = { path = "../delta-examples" }
 git-pack-delta = { path = "../git-pack-delta" }
 rand = "0.10"
 static_assertions_next = "1.1"
