@@ -12,5 +12,6 @@ fn main() -> Result<(), std::io::Error> {
             "CyclicPoly32",
         )
         .add_function(data, |s| hash::GitRabin::value_from_slice(s), "GitRabin")
+        .add_function(data, |s| hash::FNV::value_from_slice(s), "FNV")
         .run()
 }

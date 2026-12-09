@@ -10,6 +10,7 @@ fn main() -> Result<(), std::io::Error> {
 
     let indices = make_idx::<hash::CyclicPoly32>(&data);
     let indices2 = make_idx::<hash::GitRabin>(&data);
+    let indices3 = make_idx::<hash::FNV>(&data);
 
     fn make_delta<H: RollingHash>(
         data: &[Vec<u8>],
@@ -36,6 +37,11 @@ fn main() -> Result<(), std::io::Error> {
             (&data, &indices2),
             |(data, indices)| make_delta::<hash::GitRabin>(data, indices),
             "GitRabin",
+        )
+        .add_function(
+            (&data, &indices3),
+            |(data, indices)| make_delta::<hash::FNV>(data, indices),
+            "FNV",
         )
         .run()
 }

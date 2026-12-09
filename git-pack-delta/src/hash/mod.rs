@@ -1,7 +1,9 @@
 mod cyclic_poly;
+mod fnv;
 mod git_rabin;
 
 pub use cyclic_poly::CyclicPoly32;
+pub use fnv::FNV;
 pub use git_rabin::GitRabin;
 
 pub trait RollingHash {
@@ -28,6 +30,11 @@ mod tests {
     }
 
     #[test]
+    fn verify_rolling_fnv() {
+        verify_rolling::<FNV>();
+    }
+
+    #[test]
     fn verify_rolling_cyclic_poly_32() {
         verify_rolling::<CyclicPoly32>();
     }
@@ -35,6 +42,11 @@ mod tests {
     #[test]
     fn count_collisions_git_rabin() {
         verify_hash_collisions::<GitRabin>(0, 101);
+    }
+
+    #[test]
+    fn count_collisions_fnv() {
+        verify_hash_collisions::<FNV>(0, 95);
     }
 
     #[test]

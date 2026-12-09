@@ -1,6 +1,7 @@
 cpuid
 inplace
 kani
+Karp
 libfuzzer
 lzma
 Naused

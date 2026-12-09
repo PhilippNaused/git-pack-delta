@@ -15,5 +15,6 @@ fn main() -> Result<(), std::io::Error> {
             "CyclicPoly32",
         )
         .add_function(&data, |base| make_idx::<hash::GitRabin>(base), "GitRabin")
+        .add_function(&data, |base| make_idx::<hash::FNV>(base), "FNV")
         .run()
 }

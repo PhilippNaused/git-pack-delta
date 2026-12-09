@@ -24,7 +24,7 @@ mod index;
 pub mod match_bytes;
 pub mod varint;
 
-pub type DefaultHash = hash::CyclicPoly32;
+pub type DefaultHash = hash::FNV;
 
 const COPY_CMD_FLAG: u8 = 0x80;
 const ZERO_COPY_LEN: u32 = 0x10000;
@@ -123,6 +123,11 @@ mod tests {
     #[test]
     fn test_round_trip_rabin() {
         test_round_trip::<hash::GitRabin>(130);
+    }
+
+    #[test]
+    fn test_round_trip_fnv() {
+        test_round_trip::<hash::FNV>(130);
     }
 
     #[test]

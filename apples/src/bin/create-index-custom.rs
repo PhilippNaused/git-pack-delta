@@ -19,5 +19,10 @@ fn main() -> Result<(), std::io::Error> {
             |base| git_pack_delta::create_delta_index_custom::<hash::GitRabin>(base),
             "GitRabin",
         )
+        .add_function(
+            base,
+            |base| git_pack_delta::create_delta_index_custom::<hash::FNV>(base),
+            "FNV",
+        )
         .run()
 }
