@@ -1,7 +1,8 @@
 //! <https://github.com/git/git/blob/master/diff-delta.c>
 
 use crate::hash::HASH_WINDOW_SIZE;
-use crate::hash::RollingHash;
+use crate::hash::roll_hash;
+use crate::hash::seed_hash;
 use crate::index::DeltaIndex;
 use crate::match_bytes;
 use crate::varint;
@@ -32,9 +33,9 @@ pub trait DeltaWriter {
 ///
 /// If the length of the delta would exceed `max_output_len`, returns [`None`] instead.
 /// This is ~10-20% faster than actually writing the delta and requires no memory allocations.
-pub fn get_delta_len<H: RollingHash>(
+pub fn get_delta_len(
     base: &[u8],
-    index: &DeltaIndex<H>,
+    index: &DeltaIndex,
     target: &[u8],
     max_output_len: usize,
 ) -> Option<usize> {
@@ -48,9 +49,9 @@ pub fn get_delta_len<H: RollingHash>(
 /// Requires a reusable `index` over the `base`.
 /// Returns [`None`] if the output would be larger than `max_output_len`.
 /// Assumes that `writer` is empty.
-pub fn write_delta_to<H: RollingHash>(
+pub fn write_delta_to(
     base: &[u8],
-    index: &DeltaIndex<H>,
+    index: &DeltaIndex,
     target: &[u8],
     max_output_len: usize,
     writer: &mut impl DeltaWriter,
@@ -68,7 +69,7 @@ pub fn write_delta_to<H: RollingHash>(
     let initial_size = cmp::min(HASH_WINDOW_SIZE, target_len);
     let initial_data = &target[..initial_size];
     // initialize the rolling hash:
-    let mut hasher = H::from_slice(initial_data);
+    let mut hash = seed_hash(initial_data);
     let mut insert_count = initial_size; // size of pending insert command
     let mut target_pos = initial_size; // ptr in target
     let mut match_off: u32 = 0; // offset of current match
@@ -80,13 +81,13 @@ pub fn write_delta_to<H: RollingHash>(
         debug_assert!(target_pos >= HASH_WINDOW_SIZE);
         if match_len < GOOD_MATCH_LENGTH {
             // update rolling hash
-            H::roll_once(
-                &mut hasher,
-                target[target_pos],
+            hash = roll_hash(
+                hash,
                 target[target_pos - HASH_WINDOW_SIZE],
+                target[target_pos],
             );
             // find match
-            for ref_start in index.iter_offsets(hasher.value()) {
+            for ref_start in index.iter_offsets(hash) {
                 let new_len =
                     match_bytes::count_matches(&base[ref_start as usize..], &target[target_pos..])
                         as u32;
@@ -150,7 +151,7 @@ pub fn write_delta_to<H: RollingHash>(
                 // re-seed hash
                 debug_assert!(target_pos >= HASH_WINDOW_SIZE);
                 let window = &target[target_pos - HASH_WINDOW_SIZE..target_pos];
-                hasher.reset_with(window);
+                hash = seed_hash(window);
             }
         }
 

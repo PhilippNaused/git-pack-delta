@@ -2,10 +2,9 @@
 
 use crate::hash::HASH_WINDOW_SIZE;
 use crate::hash::INVALID_HASH;
-use crate::hash::RollingHash;
+use crate::hash::seed_hash;
 use core::cmp;
 use core::hint::cold_path;
-use core::marker::PhantomData;
 
 /// maximum hash entry list for the same hash bucket
 const HASH_LIMIT: usize = 64;
@@ -28,14 +27,13 @@ impl Clone for IndexEntry {
 }
 
 #[derive(Debug)]
-pub struct DeltaIndex<H: RollingHash> {
+pub struct DeltaIndex {
     entries: Vec<IndexEntry>,
     fan_out: Vec<u32>,
     hash_mask: u32,
-    _p: PhantomData<H>,
 }
 
-impl<H: RollingHash> DeltaIndex<H> {
+impl DeltaIndex {
     /// Iterates over all offsets in the index that matches a given hash value.
     pub(crate) fn iter_offsets(&self, hash: u32) -> impl Iterator<Item = u32> {
         let h_idx = (hash & self.hash_mask) as usize;
@@ -146,7 +144,7 @@ impl IndexBuilder {
         self.counts[i] = kept_count;
     }
 
-    fn build<H: RollingHash>(mut self) -> DeltaIndex<H> {
+    fn build(mut self) -> DeltaIndex {
         self.cull();
 
         debug_assert_eq!(self.h_size + 1, self.counts.len());
@@ -174,11 +172,10 @@ impl IndexBuilder {
         debug_assert_eq!(packed_hashes.len(), expected_entries);
         fan_out[h_size] = packed_hashes.len() as u32; // Sentinel value to indicate the length of the last hash bucket
 
-        DeltaIndex::<H> {
+        DeltaIndex {
             entries: packed_hashes,
             fan_out,
             hash_mask: (h_size - 1) as u32,
-            _p: PhantomData,
         }
     }
 }
@@ -186,7 +183,7 @@ impl IndexBuilder {
 /// Creates a delta hash index from a base buffer using a specified hash algorithm.
 ///
 /// Returns [`None`] if `base` is too small (`base.len()` < [`RollingHash::WINDOW`]).
-pub fn create_delta_index_custom<H: RollingHash>(base: &[u8]) -> Option<DeltaIndex<H>> {
+pub fn create_delta_index_custom(base: &[u8]) -> Option<DeltaIndex> {
     create_delta_index_custom_stride(base, 16)
 }
 
@@ -200,10 +197,7 @@ pub fn create_delta_index_custom<H: RollingHash>(base: &[u8]) -> Option<DeltaInd
 /// # Panic
 ///
 /// If `stride` is `0`
-pub fn create_delta_index_custom_stride<H: RollingHash>(
-    base: &[u8],
-    stride: u32,
-) -> Option<DeltaIndex<H>> {
+pub fn create_delta_index_custom_stride(base: &[u8], stride: u32) -> Option<DeltaIndex> {
     assert!(stride > 0);
     let base_len = base.len();
     if base_len == 0 {
@@ -231,7 +225,7 @@ pub fn create_delta_index_custom_stride<H: RollingHash>(
         debug_assert!(window_end <= base_len);
         let window = &base[window_start..window_end];
         let offset = pos + HASH_WINDOW_SIZE as u32;
-        let hash = H::value_from_slice(window);
+        let hash = seed_hash(window);
         debug_assert_ne!(hash, INVALID_HASH);
         if hash == prev_hash {
             // keep the lowest of consecutive identical blocks
@@ -270,7 +264,7 @@ mod tests {
         builder.push(5, 20);
         builder.push(2, 30);
 
-        let index = builder.build::<crate::DefaultHash>();
+        let index = builder.build();
 
         assert_eq!(index.fan_out, [0, 1, 3, 4, 4]);
         assert_eq!(
@@ -290,7 +284,7 @@ mod tests {
             builder.push(1, offset);
         }
 
-        let index = builder.build::<crate::DefaultHash>();
+        let index = builder.build();
 
         let expected = (0..HASH_LIMIT)
             .map(|i| 127 - (i * 2) as u32)
@@ -305,7 +299,7 @@ mod tests {
             builder.push(1, offset);
         }
 
-        let index = builder.build::<crate::DefaultHash>();
+        let index = builder.build();
 
         assert_eq!(index.iter_offsets(1).count(), HASH_LIMIT);
     }
@@ -317,7 +311,7 @@ mod tests {
         builder.push(5, 20);
         builder.push(1, 30);
 
-        let index = builder.build::<crate::DefaultHash>();
+        let index = builder.build();
 
         assert_eq!(index.iter_offsets(1).collect::<Vec<_>>(), [30, 10]);
         assert_eq!(index.iter_offsets(5).collect::<Vec<_>>(), [20]);
@@ -325,13 +319,9 @@ mod tests {
     }
 
     #[test]
-    fn new_delta_index_fnv() {
-        new_delta_index_inner::<crate::hash::FNV>();
-    }
-
-    fn new_delta_index_inner<H: RollingHash>() {
+    fn new_delta_index() {
         let base = SAMPLE_DATA;
-        let index = create_delta_index_custom::<H>(base).unwrap();
+        let index = create_delta_index_custom(base).unwrap();
         assert!((index.hash_mask + 1).is_power_of_two());
         assert_eq!(index.fan_out.len() - 1, (index.hash_mask + 1) as usize);
 

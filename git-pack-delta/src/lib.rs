@@ -24,8 +24,6 @@ mod index;
 pub mod match_bytes;
 pub mod varint;
 
-pub type DefaultHash = hash::FNV;
-
 const COPY_CMD_FLAG: u8 = 0x80;
 const ZERO_COPY_LEN: u32 = 0x10000;
 
@@ -33,7 +31,6 @@ pub use decode::DiffDecodeError;
 pub use encode::DeltaWriter;
 pub use encode::get_delta_len;
 pub use encode::write_delta_to;
-pub use hash::RollingHash;
 pub use index::DeltaIndex;
 pub use index::create_delta_index_custom;
 pub use index::create_delta_index_custom_stride;
@@ -42,9 +39,9 @@ pub use index::create_delta_index_custom_stride;
 ///
 /// Requires a reusable `index` over the `base`.
 /// Returns [`None`] if the output would be larger than `max_output_len`.
-pub fn write_delta_to_vec<H: RollingHash>(
+pub fn write_delta_to_vec(
     base: &[u8],
-    index: &DeltaIndex<H>,
+    index: &DeltaIndex,
     target: &[u8],
     max_output_len: usize,
 ) -> Option<Vec<u8>> {
@@ -75,8 +72,8 @@ pub fn write_delta_to_vec<H: RollingHash>(
 /// let delta = git_pack_delta::write_delta_to_vec(base.as_bytes(), &index, target.as_bytes(), target.len()).unwrap();
 /// assert_eq!(delta.len(), 9);
 /// ```
-pub fn create_delta_index(base: &[u8]) -> Option<DeltaIndex<DefaultHash>> {
-    create_delta_index_custom::<DefaultHash>(base)
+pub fn create_delta_index(base: &[u8]) -> Option<DeltaIndex> {
+    create_delta_index_custom(base)
 }
 
 /// Creates a delta encoding that can be used to create `target` from `base`.
@@ -121,11 +118,6 @@ mod tests {
     const SAMPLE_DATA: &str = include_str!("../tests/data/diff-delta.c");
 
     #[test]
-    fn test_round_trip_fnv() {
-        test_round_trip::<hash::FNV>(130);
-    }
-
-    #[test]
     fn example1() {
         let base = "This is a pure rust implementation of Git's delta compression algorithm.";
         let target = base.replace("Git", "git");
@@ -135,15 +127,16 @@ mod tests {
         assert_eq!(target.as_bytes(), target2);
     }
 
-    fn test_round_trip<R: RollingHash>(exp: usize) {
+    #[test]
+    fn test_round_trip() {
         let base = SAMPLE_DATA.as_bytes();
         let target = SAMPLE_DATA.to_owned().replace("RABIN", "ROBIN");
         let target = target.as_bytes();
 
-        let index = create_delta_index_custom::<R>(base).unwrap();
+        let index = create_delta_index_custom(base).unwrap();
         let delta = write_delta_to_vec(base, &index, target, usize::MAX).unwrap();
         let decoded = patch_delta(base, &delta).unwrap();
         assert_eq!(decoded, target);
-        assert_eq!(delta.len(), exp);
+        assert_eq!(delta.len(), 130);
     }
 }

@@ -1,6 +1,6 @@
 use apple_dust::*;
 use apples::*;
-use git_pack_delta::{DeltaIndex, RollingHash, hash};
+use git_pack_delta::DeltaIndex;
 
 #[global_allocator]
 static ALLOCATOR: AllocTracker<std::alloc::System> = AllocTracker::system();
@@ -8,12 +8,9 @@ static ALLOCATOR: AllocTracker<std::alloc::System> = AllocTracker::system();
 fn main() -> Result<(), std::io::Error> {
     let data = delta_examples::load_data();
 
-    let indices = make_idx::<hash::FNV>(&data);
+    let indices = make_idx(&data);
 
-    fn make_delta<H: RollingHash>(
-        data: &[Vec<u8>],
-        indices: &[DeltaIndex<H>],
-    ) -> Vec<Option<Vec<u8>>> {
+    fn make_delta(data: &[Vec<u8>], indices: &[DeltaIndex]) -> Vec<Option<Vec<u8>>> {
         assert_eq!(data.len(), indices.len());
         (0..data.len())
             .map(|i| {
@@ -28,8 +25,8 @@ fn main() -> Result<(), std::io::Error> {
     BenchmarkBuilder::default()
         .add_function(
             (&data, &indices),
-            |(data, indices)| make_delta::<hash::FNV>(data, indices),
-            "FNV",
+            |(data, indices)| make_delta(data, indices),
+            "make_delta",
         )
         .run()
 }

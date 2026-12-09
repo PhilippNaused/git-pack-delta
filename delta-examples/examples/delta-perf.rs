@@ -10,11 +10,9 @@ use apple_dust::track_alloc;
 static ALLOCATOR: track_alloc::AllocTracker<std::alloc::System> =
     track_alloc::AllocTracker::system();
 
-type HashAlgorithm = git_pack_delta::DefaultHash;
-
 struct FileInfo {
     data: Vec<u8>,
-    index: Option<DeltaIndex<HashAlgorithm>>,
+    index: Option<DeltaIndex>,
     delta: Option<Vec<u8>>,
     delta_base_idx: Option<usize>,
 }

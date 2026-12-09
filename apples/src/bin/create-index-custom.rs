@@ -1,6 +1,5 @@
 use apple_dust::*;
 use apples::*;
-use git_pack_delta::hash;
 
 #[global_allocator]
 static ALLOCATOR: AllocTracker<std::alloc::System> = AllocTracker::system();
@@ -11,8 +10,8 @@ fn main() -> Result<(), std::io::Error> {
     BenchmarkBuilder::default()
         .add_function(
             base,
-            |base| git_pack_delta::create_delta_index_custom::<hash::FNV>(base),
-            "FNV",
+            |base| git_pack_delta::create_delta_index_custom(base),
+            "create_delta_index_custom",
         )
         .run()
 }
