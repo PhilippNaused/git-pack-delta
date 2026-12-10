@@ -20,7 +20,7 @@ jobs:
           - ubuntu-latest
           - ubuntu-26.04-arm
           - windows-latest
-          - macos-latest
+          # - macos-latest # github runner is currently broken for macos
     runs-on: ${{ matrix.os }}
     name: Run Tests on ${{ matrix.os }}
 
