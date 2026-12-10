@@ -35,6 +35,11 @@ pub use index::DeltaIndex;
 pub use index::create_delta_index_custom;
 pub use index::create_delta_index_custom_stride;
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+mod cpu;
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+use cpu::CpuFlags;
+
 /// Writes delta encoding that can re-create `target` from `base` into a [`Vec<u8>`].
 ///
 /// Requires a reusable `index` over the `base`.

@@ -7,6 +7,9 @@ use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+use crate::CpuFlags;
+
 // TODO: try returning u32 on all paths
 
 /// Counts the number of matching bytes from the start of two slices.
@@ -18,9 +21,22 @@ use core::arch::x86_64::*;
 pub fn count_matches(a: &[u8], b: &[u8]) -> usize {
     cfg_select! {
         target_feature = "avx512bw" => unsafe { count_matches_avx512bw(a, b) },
-        target_feature = "avx2" => unsafe { count_matches_avx2(a, b) },
-        target_feature = "sse2" => unsafe { count_matches_sse2(a, b) },
+        any(target_arch = "x86", target_arch = "x86_64") => count_matches_x86(a, b, CpuFlags::default()),
         _ => count_matches_u128(a, b),
+    }
+}
+
+#[inline]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+fn count_matches_x86(a: &[u8], b: &[u8], cpu: CpuFlags) -> usize {
+    if cpu.has_avx512bw() {
+        unsafe { count_matches_avx512bw(a, b) }
+    } else if cpu.has_avx2() {
+        unsafe { count_matches_avx2(a, b) }
+    } else if cpu.has_sse2() {
+        unsafe { count_matches_sse2(a, b) }
+    } else {
+        count_matches_u128(a, b)
     }
 }
 
@@ -223,20 +239,29 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_feature = "sse2")]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     fn test_count_matches_sse2() {
+        if !CpuFlags::default().has_sse2() {
+            return;
+        }
         test_count_matches(count_matches_sse2);
     }
 
     #[test]
-    #[cfg(target_feature = "avx2")]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     fn test_count_matches_avx2() {
+        if !CpuFlags::default().has_avx2() {
+            return;
+        }
         test_count_matches(count_matches_avx2);
     }
 
     #[test]
-    #[cfg(target_feature = "avx512bw")]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     fn test_count_matches_avx512bw() {
+        if !CpuFlags::default().has_avx512bw() {
+            return;
+        }
         test_count_matches(count_matches_avx512bw);
     }
 

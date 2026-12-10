@@ -1,5 +1,8 @@
 //! Rabin–Karp style rolling hash using the FNV prime as base mod 2^32.
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+use crate::CpuFlags;
+
 pub const INVALID_HASH: u32 = !0;
 pub const HASH_WINDOW_SIZE: usize = 16;
 
@@ -24,30 +27,22 @@ const POWERS: [u32; SIZE] = {
 #[inline(always)]
 pub fn seed_hash(data: &[u8]) -> u32 {
     let array: &[u8; SIZE] = data.try_into().expect("slice with incorrect length");
-    #[cfg(all(
-        any(target_arch = "x86", target_arch = "x86_64"),
-        target_feature = "avx512f",
-        target_feature = "avx512dq"
-    ))]
-    unsafe {
-        seed_avx512(array)
+    cfg_select! {
+        all(target_feature = "avx512f", target_feature = "avx512dq") => unsafe { seed_avx512(array) },
+        any(target_arch = "x86", target_arch = "x86_64") => seed_hash_x86(array, CpuFlags::default()),
+        _ => seed_scalar(array),
     }
-    #[cfg(all(
-        any(target_arch = "x86", target_arch = "x86_64"),
-        target_feature = "avx2",
-        not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-    ))]
-    unsafe {
-        seed_avx2(array)
-    }
-    #[cfg(not(all(
-        any(target_arch = "x86", target_arch = "x86_64"),
-        any(
-            all(target_feature = "avx512f", target_feature = "avx512dq"),
-            target_feature = "avx2"
-        )
-    )))]
-    {
+}
+
+#[inline]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+fn seed_hash_x86(data: &[u8], cpu: CpuFlags) -> u32 {
+    let array: &[u8; SIZE] = data.try_into().expect("slice with incorrect length");
+    if cpu.has_avx512bw() && cpu.has_avx512dq() {
+        unsafe { seed_avx512(array) }
+    } else if cpu.has_avx2() {
+        unsafe { seed_avx2(array) }
+    } else {
         seed_scalar(array)
     }
 }
@@ -62,11 +57,8 @@ fn seed_scalar(array: &[u8; SIZE]) -> u32 {
     hash
 }
 
-#[cfg(all(
-    any(target_arch = "x86", target_arch = "x86_64"),
-    target_feature = "avx512f",
-    target_feature = "avx512dq"
-))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx512f,avx512dq")]
 #[inline]
 unsafe fn seed_avx512(array: &[u8; SIZE]) -> u32 {
     #[cfg(target_arch = "x86")]
@@ -83,10 +75,8 @@ unsafe fn seed_avx512(array: &[u8; SIZE]) -> u32 {
     }
 }
 
-#[cfg(all(
-    any(target_arch = "x86", target_arch = "x86_64"),
-    target_feature = "avx2"
-))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx2")]
 #[inline]
 unsafe fn seed_avx2(array: &[u8; SIZE]) -> u32 {
     #[cfg(target_arch = "x86")]
@@ -133,13 +123,14 @@ mod tests {
         assert_eq!(hash, 1028894444);
     }
 
-    #[cfg(all(
-        any(target_arch = "x86", target_arch = "x86_64"),
-        target_feature = "avx512f",
-        target_feature = "avx512dq"
-    ))]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[test]
     fn seed_avx512_matches_scalar() {
+        let cpu = CpuFlags::default();
+        if !(cpu.has_avx512bw() && cpu.has_avx512dq()) {
+            return;
+        }
+
         const SAMPLE_DATA: &[u8] = include_bytes!("../tests/data/diff-delta.c");
         let windows = SAMPLE_DATA.array_windows::<SIZE>();
         for window in windows {
@@ -149,12 +140,13 @@ mod tests {
         }
     }
 
-    #[cfg(all(
-        any(target_arch = "x86", target_arch = "x86_64"),
-        target_feature = "avx2"
-    ))]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[test]
     fn seed_avx2_matches_scalar() {
+        if !CpuFlags::default().has_avx2() {
+            return;
+        }
+
         const SAMPLE_DATA: &[u8] = include_bytes!("../tests/data/diff-delta.c");
         let windows = SAMPLE_DATA.array_windows::<SIZE>();
         for window in windows {

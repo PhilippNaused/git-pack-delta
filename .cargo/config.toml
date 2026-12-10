@@ -1,4 +1,4 @@
 # cspell:ignore Ctarget
 [build]
-# uncomment this for benchmarking:
-# rustflags = ["-Ctarget-cpu=native"]
+# rustflags = ["-Ctarget-cpu=native"] # uncomment for benchmarking
+# target = "aarch64-pc-windows-msvc" # uncomment to test non-x86_64 targets
