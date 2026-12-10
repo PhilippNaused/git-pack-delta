@@ -2,7 +2,6 @@
 //! The example data contains 1457 revisions of the file `diff.c` from <https://github.com/git/git/blob/master/diff.c>
 use git_pack_delta::DeltaIndex;
 use rayon::prelude::*;
-use std::time::Instant;
 
 use apple_dust::track_alloc;
 
@@ -48,7 +47,6 @@ fn main() {
     println!("total original size: {} KiB", original_size / KB);
 
     track_alloc::reset();
-    let mut start = Instant::now();
 
     let mut infos: Vec<_> = data
         .into_par_iter()
@@ -63,8 +61,7 @@ fn main() {
         })
         .collect();
 
-    let duration = start.elapsed();
-    println!("computed all delta indices in {:?}", duration);
+    println!("computed all delta indices");
     check_alloc(322606);
     let mem_use: &usize = &infos
         .iter()
@@ -83,7 +80,6 @@ fn main() {
     const WINDOW_SIZE: usize = 20;
 
     track_alloc::reset();
-    start = Instant::now();
 
     for i in 0..infos.len() {
         // try to encode older files as deltas against newer ones
@@ -121,8 +117,7 @@ fn main() {
         target.delta = Some(delta);
     }
 
-    let duration = start.elapsed();
-    println!("computed deltas in {:?}", duration);
+    println!("computed deltas");
     check_alloc(410);
     let count_delta = infos.iter().filter(|info| info.delta.is_some()).count();
     w_assert_eq(count_delta, infos.len() - 1); // only one of the files is expected to fail delta creation.
@@ -165,7 +160,6 @@ fn main() {
     // now decode them again
 
     track_alloc::reset();
-    start = Instant::now();
 
     for info in &infos {
         let Some(delta) = &info.delta else { continue };
@@ -175,8 +169,7 @@ fn main() {
         assert_eq!(decoded, info.data);
     }
 
-    let duration = start.elapsed();
-    println!("decoded deltas in {:?}", duration);
+    println!("decoded deltas");
     check_alloc(181383);
 }
 
@@ -185,17 +178,17 @@ fn main() {
 /*
 loaded 1456 files
 total original size: 181600 KiB
-computed all delta indices in 22.9057ms
+computed all delta indices
 allocated 315.05 MiB
 total memory used for delta indices: 104 MiB
 successfully created delta indices for 1456 (100.00%)
-computed deltas in 240.8288ms
+computed deltas
 allocated 410.48 KiB
 found deltas for 1455 (99.93%)
 largest delta size: 14498 bytes
 smallest delta size: 10 bytes
 average delta size: 288.89 bytes
 total size after delta compression: 627 KiB (0.346%)
-decoded deltas in 15.3012ms
+decoded deltas
 allocated 177.13 MiB
 */
