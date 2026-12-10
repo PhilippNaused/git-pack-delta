@@ -42,9 +42,10 @@ pub fn count_matches_rev(a: &[u8], b: &[u8], n: usize) -> usize {
 
 trait NumWord: Sized {
     const SIZE: usize = core::mem::size_of::<Self>();
-    unsafe fn from_ne_slice(bytes: &[u8]) -> Self;
     // both methods must be "unsafe" to use #[target_feature]
+    unsafe fn from_ne_slice(bytes: &[u8]) -> Self;
     unsafe fn count_matches(a: Self, b: Self) -> Option<usize>;
+    // TODO: implement reverse match for usize
 }
 
 impl NumWord for u128 {
@@ -78,11 +79,11 @@ impl NumWord for __m128i {
         debug_assert!(bytes.len() >= Self::SIZE);
         #[cfg(target_feature = "sse3")]
         unsafe {
-            _mm_lddqu_si128(bytes.as_ptr() as _)
+            _mm_lddqu_si128(bytes.as_ptr().cast())
         }
         #[cfg(not(target_feature = "sse3"))]
         unsafe {
-            _mm_loadu_si128(bytes.as_ptr() as _)
+            _mm_loadu_si128(bytes.as_ptr().cast())
         }
     }
     #[inline]
@@ -103,7 +104,7 @@ impl NumWord for __m256i {
     #[target_feature(enable = "avx2")]
     unsafe fn from_ne_slice(bytes: &[u8]) -> Self {
         debug_assert!(bytes.len() >= Self::SIZE);
-        unsafe { _mm256_lddqu_si256(bytes.as_ptr() as _) }
+        unsafe { _mm256_lddqu_si256(bytes.as_ptr().cast()) }
     }
     #[inline]
     #[target_feature(enable = "avx2")]
@@ -135,11 +136,11 @@ impl NumWord for __m512i {
         debug_assert!(bytes.len() >= Self::SIZE);
         #[cfg(target_feature = "avx512f")]
         unsafe {
-            _mm512_loadu_si512(bytes.as_ptr() as _)
+            _mm512_loadu_si512(bytes.as_ptr().cast())
         }
         #[cfg(not(target_feature = "avx512f"))]
         unsafe {
-            _mm512_loadu_epi8(bytes.as_ptr() as _)
+            _mm512_loadu_epi8(bytes.as_ptr().cast())
         }
     }
     #[inline]

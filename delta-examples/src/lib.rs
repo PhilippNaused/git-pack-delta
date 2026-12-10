@@ -1,5 +1,3 @@
-//! https://github.com/git/git/blob/master/builtin/pack-objects.c#L2987
-
 pub fn load_data() -> Vec<Vec<u8>> {
     use std::io::{Cursor, Read};
     use tar::Archive;

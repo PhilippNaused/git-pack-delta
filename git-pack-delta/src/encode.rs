@@ -17,7 +17,7 @@ const MAX_COPY_LEN: u32 = (1 << (3 * 8)) - 1; // 64 KiB -1
 /// A writer for delta instructions
 pub trait DeltaWriter {
     /// Emits a length prefix for either the base or target.
-    fn emit_len(&mut self, value: usize, base: bool);
+    fn emit_varint(&mut self, value: usize, base: bool);
     /// Emits a literal insert instruction with the given data.
     fn emit_literal(&mut self, data: &[u8]);
     /// Emits a copy instruction with the given offset and length.
@@ -63,8 +63,8 @@ pub fn write_delta_to(
     }
     debug_assert_eq!(writer.len(), 0);
 
-    writer.emit_len(base_len, true);
-    writer.emit_len(target_len, false);
+    writer.emit_varint(base_len, true);
+    writer.emit_varint(target_len, false);
 
     let initial_size = cmp::min(HASH_WINDOW_SIZE, target_len);
     let initial_data = &target[..initial_size];
@@ -224,7 +224,7 @@ impl DeltaWriter for Vec<u8> {
         self.len()
     }
     #[inline]
-    fn emit_len(&mut self, value: usize, _base: bool) {
+    fn emit_varint(&mut self, value: usize, _base: bool) {
         varint::encode_varint(value as u64, self);
     }
 }
@@ -233,7 +233,7 @@ impl DeltaWriter for Vec<u8> {
 struct LengthWriter(usize);
 
 impl DeltaWriter for LengthWriter {
-    fn emit_len(&mut self, value: usize, _base: bool) {
+    fn emit_varint(&mut self, value: usize, _base: bool) {
         self.0 += varint::get_varint_len(value as u64) as usize;
     }
     #[inline]

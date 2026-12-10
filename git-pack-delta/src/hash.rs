@@ -53,7 +53,7 @@ pub fn seed_hash(data: &[u8]) -> u32 {
 }
 
 #[allow(unused)]
-#[inline(always)]
+#[inline]
 fn seed_scalar(array: &[u8; SIZE]) -> u32 {
     let mut hash: u32 = 0;
     for &b in array {

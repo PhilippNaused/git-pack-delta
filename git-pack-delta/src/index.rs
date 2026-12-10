@@ -180,14 +180,14 @@ impl IndexBuilder {
     }
 }
 
-/// Creates a delta hash index from a base buffer using a specified hash algorithm.
+/// Creates a delta hash index from a base buffer.
 ///
 /// Returns [`None`] if `base` is too small (`base.len()` < [`HASH_WINDOW_SIZE`]).
 pub fn create_delta_index_custom(base: &[u8]) -> Option<DeltaIndex> {
     create_delta_index_custom_stride(base, 16)
 }
 
-/// Creates a delta hash index from a base buffer using a specified hash algorithm and `stride`.
+/// Creates a delta hash index from a base buffer using a specified `stride` (hash interval).
 ///
 /// Smaller values for `stride` improve compression, but use more memory.
 /// [`create_delta_index_custom`] uses a stride of `16`.
