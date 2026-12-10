@@ -4,6 +4,7 @@ kani
 Karp
 libfuzzer
 lzma
+msvc
 Naused
 Philipp
 rngs
