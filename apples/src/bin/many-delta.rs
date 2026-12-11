@@ -23,6 +23,7 @@ fn main() -> Result<(), std::io::Error> {
     }
 
     BenchmarkBuilder::default()
+        .add_function(&data, |base| make_idx(base), "make_idx")
         .add_function(
             (&data, &indices),
             |(data, indices)| make_delta(data, indices),
