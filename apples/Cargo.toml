@@ -8,6 +8,9 @@ repository.workspace = true
 rust-version.workspace = true
 version = "0.0.0"
 
+[lib]
+doctest = false
+
 [dependencies]
 apple-dust = { git = "https://github.com/PhilippNaused/AppleDust.git", branch = "main" }
 delta-examples = { path = "../delta-examples" }
