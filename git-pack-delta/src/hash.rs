@@ -189,7 +189,7 @@ mod tests {
         let mut collisions = 0;
         let mut hashes: HashMap<u32, Vec<usize>> = HashMap::new();
         let mut buckets: HashMap<u32, u32> = HashMap::new();
-        let mask = crate::index::get_h_size((data.len() / size) as u32) - 1;
+        let mask = crate::index::get_bucket_count((data.len() / size) as u32) - 1;
         for i in 0..data.len() - size + 1 {
             let window = &data[i..i + size];
             let hash = seed_hash(window);

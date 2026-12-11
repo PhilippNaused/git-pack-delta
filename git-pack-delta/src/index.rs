@@ -177,11 +177,11 @@ pub fn create_delta_index_custom(base: &[u8]) -> Option<DeltaIndex> {
     if entries_count == 0 {
         return None;
     }
-    let h_size = get_h_size(entries_count) as usize;
-    debug_assert!(h_size.is_power_of_two());
+    let n_buckets = get_bucket_count(entries_count) as usize;
+    debug_assert!(n_buckets.is_power_of_two());
 
     // linked lists of entries
-    let mut builder = IndexBuilder::new(entries_count as usize, h_size);
+    let mut builder = IndexBuilder::new(entries_count as usize, n_buckets);
 
     let mut prev_hash = INVALID_HASH;
 
@@ -202,7 +202,7 @@ pub fn create_delta_index_custom(base: &[u8]) -> Option<DeltaIndex> {
 }
 
 /// Returns the smallest power of two that is `>= max(entries_count / 4, 16)`
-pub(crate) fn get_h_size(entries_count: u32) -> u32 {
+pub(crate) fn get_bucket_count(entries_count: u32) -> u32 {
     // git uses a for loop for this.
     (entries_count / 4).max(16).next_power_of_two()
 }
