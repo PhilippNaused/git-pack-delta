@@ -9,7 +9,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  # RUSTFLAGS: -Dwarnings
+  RUSTFLAGS: -Dwarnings
 
 jobs:
   test:
@@ -32,10 +32,13 @@ jobs:
       uses: dtolnay/rust-toolchain@stable
 
     - name: 🔨 Build
-      run: cargo build --all-targets --all-features
+      run: cargo build --all-targets --all-features --future-incompat-report
 
     - name: 🧪 Run tests
       run: cargo test --no-fail-fast --all-features
 
     - name: 📎 Run Clippy
       run: cargo clippy --all-targets --no-deps --all-features
+
+    - name: 📚 Generate Documentation
+      run: cargo doc --no-deps --all-features
