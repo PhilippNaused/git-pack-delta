@@ -1,4 +1,3 @@
-use git_pack_delta::DeltaIndex;
 use rand::{RngExt, SeedableRng};
 
 pub const SAMPLE_DATA: &[u8] = include_bytes!("../../git-pack-delta/tests/data/diff-delta.c");
@@ -43,12 +42,6 @@ pub fn create_modified(base: &[u8], difference: f64) -> Vec<u8> {
         }
     }
     target
-}
-
-pub fn make_idx(data: &[Vec<u8>]) -> Vec<DeltaIndex> {
-    data.iter()
-        .map(|d| git_pack_delta::create_delta_index_custom(d).unwrap())
-        .collect()
 }
 
 #[cfg(test)]
