@@ -3,7 +3,6 @@
 use crate::hash::HASH_WINDOW_SIZE;
 use crate::hash::INVALID_HASH;
 use crate::hash::seed_hash;
-use core::cmp;
 use core::hint::cold_path;
 
 /// maximum hash entry list for the same hash bucket
@@ -205,7 +204,8 @@ pub fn create_delta_index_custom_stride(base: &[u8], stride: u32) -> Option<Delt
     }
     // The delta format can't encode offsets into base buffer with more than 32 bits.
     const MAX_SIZE: usize = u32::MAX as usize;
-    let entries_count = ((cmp::min(base_len, MAX_SIZE) - 1) / HASH_WINDOW_SIZE) as u32;
+    let upper_bound = base_len.min(MAX_SIZE);
+    let entries_count = ((upper_bound - 1) / HASH_WINDOW_SIZE) as u32;
     if entries_count == 0 {
         return None;
     }
@@ -222,7 +222,7 @@ pub fn create_delta_index_custom_stride(base: &[u8], stride: u32) -> Option<Delt
     loop {
         let window_start = (pos + 1) as usize;
         let window_end = window_start + HASH_WINDOW_SIZE;
-        debug_assert!(window_end <= base_len);
+        debug_assert!(window_end <= upper_bound);
         let window = &base[window_start..window_end];
         let offset = pos + HASH_WINDOW_SIZE as u32;
         let hash = seed_hash(window);
@@ -332,5 +332,19 @@ mod tests {
             let entries = &index.entries[lo..hi];
             assert!(entries.is_sorted_by_key(|i| i.offset))
         }
+
+        // check that entires are sorted by masked hash
+        assert!(index.entries.is_sorted_by_key(|i| i.hash & index.hash_mask));
+    }
+
+    #[test]
+    fn index_for_bad_data() {
+        let text = b"0123456789abcdef_123456789abcdef";
+        assert!(text.len().is_multiple_of(HASH_WINDOW_SIZE));
+        let hash = seed_hash(&text[1..=16]);
+        let data = text.repeat(100);
+        let index = create_delta_index_custom(&data).unwrap();
+        let c = index.iter_offsets(hash).count();
+        assert_eq!(c, HASH_LIMIT);
     }
 }
