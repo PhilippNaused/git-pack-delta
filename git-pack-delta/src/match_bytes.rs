@@ -7,7 +7,7 @@ use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::CpuFlags;
 
 // TODO: try returning u32 on all paths
@@ -20,8 +20,10 @@ use crate::CpuFlags;
 #[inline(always)]
 pub fn count_matches(a: &[u8], b: &[u8]) -> usize {
     cfg_select! {
+        // target_feature = "neon" => unsafe { count_matches_neon(a, b) },
         target_feature = "avx512bw" => unsafe { count_matches_avx512bw(a, b) },
         any(target_arch = "x86", target_arch = "x86_64") => count_matches_x86(a, b, CpuFlags::default()),
+        target_arch = "aarch64" => count_matches_aarch64(a, b, CpuFlags::default()),
         _ => count_matches_u128(a, b),
     }
 }
@@ -35,6 +37,17 @@ fn count_matches_x86(a: &[u8], b: &[u8], cpu: CpuFlags) -> usize {
         unsafe { count_matches_avx2(a, b) }
     } else if cpu.has_sse2() {
         unsafe { count_matches_sse2(a, b) }
+    } else {
+        count_matches_u128(a, b)
+    }
+}
+
+#[inline]
+#[cfg(target_arch = "aarch64")]
+// #[cfg(not(target_feature = "neon"))]
+fn count_matches_aarch64(a: &[u8], b: &[u8], cpu: CpuFlags) -> usize {
+    if cpu.has_neon() {
+        unsafe { count_matches_neon(a, b) }
     } else {
         count_matches_u128(a, b)
     }
@@ -170,9 +183,45 @@ impl NumWord for __m512i {
     }
 }
 
+#[allow(unused_imports)]
+#[cfg(target_arch = "aarch64")]
+use core::arch::aarch64;
+
+#[cfg(target_arch = "aarch64")]
+impl NumWord for aarch64::uint8x16_t {
+    #[inline]
+    #[target_feature(enable = "neon")]
+    unsafe fn from_ne_slice(bytes: &[u8]) -> Self {
+        debug_assert!(bytes.len() >= Self::SIZE);
+        unsafe { aarch64::vld1q_u8(bytes.as_ptr().cast()) }
+    }
+    #[inline]
+    #[target_feature(enable = "neon")]
+    unsafe fn count_matches(a: Self, b: Self) -> Option<usize> {
+        let c = aarch64::vceqq_u8(a, b);
+        let indices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+        let indices = unsafe { aarch64::vld1q_u8(indices.as_ptr()) };
+        let mismatches = aarch64::vbslq_u8(c, aarch64::vdupq_n_u8(u8::MAX), indices);
+        let first = aarch64::vminvq_u8(mismatches);
+        if first != u8::MAX {
+            return Some(first as usize);
+        }
+        None
+    }
+}
+
 #[allow(unused)]
 pub fn count_matches_u128(a: &[u8], b: &[u8]) -> usize {
     count_matches_word::<u128>(a, b)
+}
+
+/// # Safety
+/// UB if the CPU does not support NEON.
+#[allow(unused)]
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+pub fn count_matches_neon(a: &[u8], b: &[u8]) -> usize {
+    count_matches_word::<aarch64::uint8x16_t>(a, b)
 }
 
 /// # Safety
@@ -239,6 +288,15 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_arch = "aarch64")]
+    fn test_count_matches_neon() {
+        if !CpuFlags::default().has_neon() {
+            return;
+        }
+        test_count_matches(count_matches_neon);
+    }
+
+    #[test]
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     fn test_count_matches_sse2() {
         if !CpuFlags::default().has_sse2() {
@@ -272,6 +330,25 @@ mod tests {
             assert_eq!(count(b"hello", b"help"), 3);
             assert_eq!(count(b"", b"hello"), 0);
             assert_eq!(count(b"hello", b""), 0);
+        }
+
+        for size in 0..=48 {
+            let buf = [0u8; 50];
+            let mut buf2 = buf;
+            let a = &buf[1..size + 1];
+            assert_eq!(unsafe { count(a, &buf2[1..size + 1]) }, size);
+            assert_eq!(unsafe { count(a, &buf2[1..size + 2]) }, size);
+            assert_eq!(unsafe { count(&buf2[1..size + 2], a) }, size);
+            for i in 0..size {
+                buf2[i + 1] = 1;
+                assert_eq!(unsafe { count(a, &buf2[1..size + 1]) }, i);
+                if i + 1 < size {
+                    buf2[size] = 1;
+                    assert_eq!(unsafe { count(a, &buf2[1..size + 1]) }, i);
+                    buf2[size] = 0;
+                }
+                buf2[i + 1] = 0;
+            }
         }
 
         for _ in 0..1000 {

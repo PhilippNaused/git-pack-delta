@@ -2,3 +2,9 @@
 [build]
 # rustflags = ["-Ctarget-cpu=native"] # uncomment for benchmarking
 # target = "aarch64-pc-windows-msvc" # uncomment to test non-x86_64 targets
+# target = "aarch64-unknown-linux-gnu" # uncomment to test non-x86_64 targets
+
+[target.aarch64-unknown-linux-gnu]
+linker = "aarch64-linux-gnu-gcc"
+# uncomment this to make `cargo test` execute programs on QEMU
+runner = "qemu-aarch64 -L /usr/aarch64-linux-gnu"
