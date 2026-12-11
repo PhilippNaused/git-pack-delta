@@ -62,7 +62,7 @@ fn main() {
         .collect();
 
     println!("computed all delta indices");
-    check_alloc(322606);
+    check_alloc(169803);
     let mem_use: &usize = &infos
         .iter()
         .filter_map(|x| x.index.as_ref().map(|i| i.mem_size()))
@@ -179,7 +179,7 @@ fn main() {
 loaded 1456 files
 total original size: 181600 KiB
 computed all delta indices
-allocated 315.05 MiB
+allocated 165.82 MiB
 total memory used for delta indices: 104 MiB
 successfully created delta indices for 1456 (100.00%)
 computed deltas

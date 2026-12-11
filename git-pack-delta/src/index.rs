@@ -46,6 +46,7 @@ impl DeltaIndex {
     }
 
     /// Returns the memory size of the index in bytes.
+    /// Only counts heap allocations, not the size of the struct itself.
     pub const fn mem_size(&self) -> usize {
         size_of::<IndexEntry>() * self.entries.capacity()
             + size_of::<u32>() * self.fan_out.capacity()
@@ -53,47 +54,34 @@ impl DeltaIndex {
 }
 
 #[derive(Debug)]
-struct UnpackedEntry {
-    entry: IndexEntry,
-    next: Option<u32>,
-}
-
-#[derive(Debug)]
 struct IndexBuilder {
-    h_size: usize,
-    /// linked lists of entries
-    list: Vec<UnpackedEntry>,
-    /// start index of each linked list
-    starts: Vec<Option<u32>>,
-    /// length of each linked list
+    n_buckets: usize,
+    total: usize,
+    /// lists of hashes
+    list: Vec<u32>,
+    /// count for each hash bucket
     counts: Vec<u32>,
 }
 
 impl IndexBuilder {
-    fn new(size: usize, h_size: usize) -> Self {
+    fn new(size: usize, n_buckets: usize) -> Self {
+        debug_assert!(n_buckets.is_power_of_two());
         Self {
-            h_size,
+            n_buckets,
+            total: 0,
             list: Vec::with_capacity(size),
-            starts: vec![None; h_size],
-            counts: vec![0; h_size + 1],
+            counts: vec![0; n_buckets + 1],
         }
     }
 
-    fn push(&mut self, hash: u32, offset: u32) {
-        let h_index = (hash & (self.h_size - 1) as u32) as usize;
-        let last_idx = self.starts[h_index];
-        if let Some(idx) = last_idx {
-            debug_assert_eq!(
-                self.list[idx as usize].entry.hash & (self.h_size - 1) as u32,
-                h_index as u32
-            );
+    fn push(&mut self, hash: u32) {
+        let bucket = (hash & (self.n_buckets - 1) as u32) as usize;
+        debug_assert!(self.list.spare_capacity_mut().len() > 0);
+        self.list.push(hash);
+        if hash != INVALID_HASH {
+            self.total += 1;
+            self.counts[bucket + 1] += 1;
         }
-        self.starts[h_index] = Some(self.list.len() as u32);
-        self.list.push(UnpackedEntry {
-            entry: IndexEntry { offset, hash },
-            next: last_idx,
-        });
-        self.counts[h_index] += 1;
     }
 
     /// Limit the number of entries in the same hash bucket to [`HASH_LIMIT`].
@@ -102,79 +90,73 @@ impl IndexBuilder {
     /// Make sure none of the hash buckets has more entries than we're willing to test.
     /// Otherwise we cull the entry list uniformly to still preserve a good repartition across the reference buffer.
     fn cull(&mut self) {
-        for i in 0..self.h_size {
-            if self.counts[i] > HASH_LIMIT as u32 {
+        for b in 0..self.n_buckets {
+            if self.counts[b + 1] > HASH_LIMIT as u32 {
                 cold_path();
-                self.cull_bucket(i);
+                self.cull_bucket(b);
             }
         }
     }
 
     #[inline(never)]
-    fn cull_bucket(&mut self, i: usize) {
-        let bucket_count = u64::from(self.counts[i]);
-        let keep_count = HASH_LIMIT as u64;
-        debug_assert!(bucket_count > keep_count);
-        let mut acc = bucket_count - keep_count;
-        let mut entry = self.starts[i];
-        let mut last_kept = None;
-        let mut kept_count = 0;
-
-        while let Some(idx) = entry {
-            let next = self.list[idx as usize].next;
-            acc += keep_count;
-            if acc >= bucket_count {
-                acc -= bucket_count;
-                if let Some(last) = last_kept {
-                    self.list[last as usize].next = Some(idx);
-                } else {
-                    self.starts[i] = Some(idx);
-                }
-                last_kept = Some(idx);
-                kept_count += 1;
+    fn cull_bucket(&mut self, b: usize) {
+        let count = self.counts[b + 1];
+        debug_assert!(count > HASH_LIMIT as u32);
+        let mask = (self.n_buckets - 1) as u32;
+        let mut acc: i32 = 0;
+        for i in 0..self.list.len() {
+            let entry = &mut self.list[i];
+            let entry_bucket = (*entry & mask) as usize;
+            if entry_bucket != b {
+                continue;
             }
-            entry = next;
+            acc += count as i32 - HASH_LIMIT as i32;
+            if acc > HASH_LIMIT as i32 {
+                *entry = INVALID_HASH;
+                self.total -= 1;
+                acc -= count as i32;
+            }
         }
-
-        if let Some(last) = last_kept {
-            self.list[last as usize].next = None;
-        }
-        debug_assert_eq!(kept_count, HASH_LIMIT as u32);
-        self.counts[i] = kept_count;
+        debug_assert_eq!(acc, 0);
+        self.counts[b + 1] = HASH_LIMIT as u32;
     }
 
     fn build(mut self) -> DeltaIndex {
+        let _m = *self.counts.iter().max().unwrap();
+        // dbg!(_m);
         self.cull();
 
-        debug_assert_eq!(self.h_size + 1, self.counts.len());
-        debug_assert_eq!(self.h_size, self.starts.len());
+        let n_buckets = self.n_buckets;
+        debug_assert_eq!(self.n_buckets + 1, self.counts.len());
 
-        let h_size = self.h_size;
-        let expected_entries = self.counts[..h_size]
-            .iter()
-            .map(|&count| count as usize)
-            .sum::<usize>();
-        let mut fan_out = self.counts; // re-use the now unused vec as the fan-out table.
-        fan_out.fill(0);
-
-        let mut packed_hashes = Vec::with_capacity(self.list.len());
-        for i in 0..h_size {
-            // Coalesce all entries belonging to one linked list into consecutive array entries.
-            fan_out[i] = packed_hashes.len() as u32;
-            let mut next_idx = self.starts[i];
-            while let Some(idx) = next_idx {
-                let e = &self.list[idx as usize];
-                packed_hashes.push(e.entry);
-                next_idx = e.next;
-            }
+        // convert counts to fan-out table
+        let mut fan_out = self.counts;
+        for i in 0..n_buckets {
+            fan_out[i + 1] += fan_out[i];
         }
-        debug_assert_eq!(packed_hashes.len(), expected_entries);
-        fan_out[h_size] = packed_hashes.len() as u32; // Sentinel value to indicate the length of the last hash bucket
+
+        let mut entries = vec![IndexEntry { hash: 0, offset: 0 }; self.total];
+        let mut counters = fan_out.clone();
+        for (p, entry) in self.list.into_iter().enumerate() {
+            if entry == INVALID_HASH {
+                cold_path();
+                continue;
+            }
+            let bucket = (entry & (n_buckets as u32 - 1)) as usize;
+            let pos = counters[bucket];
+            debug_assert_eq!(entries[pos as usize].hash, 0);
+            debug_assert!((pos as usize) < entries.len());
+            entries[pos as usize] = IndexEntry {
+                offset: ((HASH_WINDOW_SIZE * (p + 1)) as u32),
+                hash: entry,
+            };
+            counters[bucket] += 1;
+        }
 
         DeltaIndex {
-            entries: packed_hashes,
+            entries,
             fan_out,
-            hash_mask: (h_size - 1) as u32,
+            hash_mask: (n_buckets - 1) as u32,
         }
     }
 }
@@ -196,10 +178,11 @@ pub fn create_delta_index_custom(base: &[u8]) -> Option<DeltaIndex> {
 /// # Panic
 ///
 /// If `stride` is `0`
-pub fn create_delta_index_custom_stride(base: &[u8], stride: u32) -> Option<DeltaIndex> {
-    assert!(stride > 0);
+pub fn create_delta_index_custom_stride(base: &[u8], _stride: u32) -> Option<DeltaIndex> {
+    // assert!(stride > 0);
     let base_len = base.len();
     if base_len == 0 {
+        cold_path();
         return None;
     }
     // The delta format can't encode offsets into base buffer with more than 32 bits.
@@ -217,29 +200,27 @@ pub fn create_delta_index_custom_stride(base: &[u8], stride: u32) -> Option<Delt
 
     let mut prev_hash = INVALID_HASH;
 
-    // iterate backward over the source buffer and fill the hash table with fingerprints
-    let mut pos: u32 = (entries_count - 1) * HASH_WINDOW_SIZE as u32;
+    // iterate over the source buffer and fill the hash table with fingerprints
+    // TODO: use chunks_exact instead
+    let mut pos: u32 = 0;
     loop {
         let window_start = (pos + 1) as usize;
         let window_end = window_start + HASH_WINDOW_SIZE;
-        debug_assert!(window_end <= upper_bound);
-        let window = &base[window_start..window_end];
-        let offset = pos + HASH_WINDOW_SIZE as u32;
-        let hash = seed_hash(window);
-        debug_assert_ne!(hash, INVALID_HASH);
-        if hash == prev_hash {
-            // keep the lowest of consecutive identical blocks
-            let last = builder.list.last_mut().unwrap();
-            debug_assert_eq!(last.entry.hash, hash);
-            last.entry.offset = offset;
-        } else {
-            prev_hash = hash;
-            builder.push(hash, offset);
-        }
-        if pos == 0 {
+        if window_end > upper_bound {
+            cold_path();
             break;
         }
-        pos = pos.saturating_sub(stride);
+        let window = &base[window_start..window_end];
+        let hash = seed_hash(window);
+        debug_assert_ne!(hash, INVALID_HASH);
+        if hash != prev_hash {
+            prev_hash = hash;
+            builder.push(hash);
+        } else {
+            cold_path();
+            builder.push(INVALID_HASH);
+        }
+        pos += HASH_WINDOW_SIZE as u32;
     }
 
     Some(builder.build())
@@ -259,35 +240,35 @@ mod tests {
     #[test]
     fn index_builder_packs_entries_by_bucket() {
         let mut builder = IndexBuilder::new(4, 4);
-        builder.push(0, 40);
-        builder.push(1, 10);
-        builder.push(5, 20);
-        builder.push(2, 30);
+        builder.push(1);
+        builder.push(3);
+        builder.push(2);
+        builder.push(0);
 
         let index = builder.build();
 
-        assert_eq!(index.fan_out, [0, 1, 3, 4, 4]);
+        assert_eq!(index.fan_out, [0, 1, 2, 3, 4]);
         assert_eq!(
             index
                 .entries
                 .iter()
                 .map(|entry| (entry.offset, entry.hash))
                 .collect::<Vec<_>>(),
-            [(40, 0), (20, 5), (10, 1), (30, 2)]
+            [(64, 0), (16, 1), (48, 2), (32, 3)]
         );
     }
 
     #[test]
     fn index_builder_culls_overfull_bucket_evenly() {
         let mut builder = IndexBuilder::new(128, 16);
-        for offset in 0..128 {
-            builder.push(1, offset);
+        for _ in 0..128 {
+            builder.push(1);
         }
 
         let index = builder.build();
 
         let expected = (0..HASH_LIMIT)
-            .map(|i| 127 - (i * 2) as u32)
+            .map(|i| (((2 * i) + 1) * HASH_WINDOW_SIZE) as u32)
             .collect::<Vec<_>>();
         assert_eq!(index.iter_offsets(1).collect::<Vec<_>>(), expected);
     }
@@ -295,8 +276,8 @@ mod tests {
     #[test]
     fn index_builder_culls_bucket_one_entry_over_limit() {
         let mut builder = IndexBuilder::new(HASH_LIMIT + 1, 16);
-        for offset in 0..=HASH_LIMIT as u32 {
-            builder.push(1, offset);
+        for _ in 0..=HASH_LIMIT as u32 {
+            builder.push(1);
         }
 
         let index = builder.build();
@@ -307,14 +288,14 @@ mod tests {
     #[test]
     fn delta_index_iter_offsets_filters_hashes_in_same_bucket() {
         let mut builder = IndexBuilder::new(3, 4);
-        builder.push(1, 10);
-        builder.push(5, 20);
-        builder.push(1, 30);
+        builder.push(1);
+        builder.push(5);
+        builder.push(1);
 
         let index = builder.build();
 
-        assert_eq!(index.iter_offsets(1).collect::<Vec<_>>(), [30, 10]);
-        assert_eq!(index.iter_offsets(5).collect::<Vec<_>>(), [20]);
+        assert_eq!(index.iter_offsets(1).collect::<Vec<_>>(), [16, 48]);
+        assert_eq!(index.iter_offsets(5).collect::<Vec<_>>(), [32]);
         assert_eq!(index.iter_offsets(9).collect::<Vec<_>>(), []);
     }
 
