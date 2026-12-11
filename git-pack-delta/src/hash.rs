@@ -123,6 +123,20 @@ mod tests {
         assert_eq!(hash, 1028894444);
     }
 
+    #[test]
+    fn roll0() {
+        let hash = roll_hash(0, 0, 0);
+        assert_eq!(hash, 0);
+    }
+
+    // TODO: write kani-proof that hash cannot be `INVALID_HASH`.
+
+    #[test]
+    fn seed0() {
+        let hash = seed_hash(&[0; SIZE]);
+        assert_eq!(hash, 0);
+    }
+
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[test]
     fn seed_avx512_matches_scalar() {

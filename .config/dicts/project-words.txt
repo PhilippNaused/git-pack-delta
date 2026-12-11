@@ -1,4 +1,5 @@
 cpuid
+doctest
 inplace
 kani
 Karp
