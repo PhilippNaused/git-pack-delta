@@ -119,8 +119,39 @@ pub fn patch_delta(base: &[u8], delta: &[u8]) -> Result<Vec<u8>, DiffDecodeError
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rand::{RngExt, SeedableRng};
 
     const SAMPLE_DATA: &str = include_str!("../tests/data/diff-delta.c");
+
+    fn create_modified(base: &[u8], difference: f64) -> Vec<u8> {
+        assert!(
+            (0.0..=1.0).contains(&difference),
+            "difference must be between 0 and 1"
+        );
+        let mut r = rand::rngs::Xoshiro256PlusPlus::seed_from_u64(42);
+        let mut target = Vec::with_capacity(base.len());
+        for chunk in base.chunks(44) {
+            if !r.random_bool(difference) {
+                target.extend_from_slice(chunk);
+                continue;
+            }
+
+            match r.random_range(0..3) {
+                0 => {}
+                edit => {
+                    let source = r.random_range(0..=base.len() - chunk.len());
+                    let replacement = &base[source..source + chunk.len()];
+                    target.extend_from_slice(replacement);
+                    if edit == 1 {
+                        target.extend_from_slice(chunk);
+                    } else if replacement == chunk {
+                        *target.last_mut().unwrap() ^= 1;
+                    }
+                }
+            }
+        }
+        target
+    }
 
     #[test]
     fn example1() {
@@ -133,15 +164,36 @@ mod tests {
     }
 
     #[test]
-    fn test_round_trip() {
+    fn test_round_trip_000() {
+        test_round_trip(0.00, 7);
+    }
+
+    #[test]
+    fn test_round_trip_001() {
+        test_round_trip(0.01, 38);
+    }
+
+    #[test]
+    fn test_round_trip_005() {
+        test_round_trip(0.05, 114);
+    }
+
+    #[test]
+    fn test_round_trip_100() {
+        test_round_trip(1.0, 1577);
+    }
+
+    fn test_round_trip(diff: f64, exp: usize) {
         let base = SAMPLE_DATA.as_bytes();
-        let target = SAMPLE_DATA.to_owned().replace("RABIN", "ROBIN");
-        let target = target.as_bytes();
+        let target = create_modified(base, diff);
+        // use std::io::Write;
+        // let mut file = std::fs::File::create("tests\\data\\diff-delta_mod.c").unwrap();
+        // write!(file, "{}", String::from_utf8_lossy(&target)).unwrap();
 
         let index = create_delta_index_custom(base).unwrap();
-        let delta = write_delta_to_vec(base, &index, target, usize::MAX).unwrap();
+        let delta = write_delta_to_vec(base, &index, &target, usize::MAX).unwrap();
         let decoded = patch_delta(base, &delta).unwrap();
+        assert_eq!(delta.len(), exp);
         assert_eq!(decoded, target);
-        assert_eq!(delta.len(), 130);
     }
 }
