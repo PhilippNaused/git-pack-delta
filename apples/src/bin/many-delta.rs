@@ -6,7 +6,8 @@ use git_pack_delta::DeltaIndex;
 static ALLOCATOR: AllocTracker<std::alloc::System> = AllocTracker::system();
 
 fn main() -> Result<(), std::io::Error> {
-    let data = delta_examples::load_data();
+    let mut data = delta_examples::load_data();
+    data.reverse();
 
     fn make_index(data: &[Vec<u8>]) -> Vec<DeltaIndex> {
         data.iter()
