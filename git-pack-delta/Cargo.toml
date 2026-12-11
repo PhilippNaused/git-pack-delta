@@ -22,7 +22,7 @@ thiserror = { version = "2", default-features = false }
 
 [dev-dependencies]
 rand = "0.10"
-yare = "3"
+# yare = "3"
 
 [lints]
 workspace = true
