@@ -201,17 +201,8 @@ pub fn create_delta_index_custom_stride(base: &[u8], _stride: u32) -> Option<Del
     let mut prev_hash = INVALID_HASH;
 
     // iterate over the source buffer and fill the hash table with fingerprints
-    // TODO: use chunks_exact instead
-    let mut pos: u32 = 0;
-    loop {
-        let window_start = (pos + 1) as usize;
-        let window_end = window_start + HASH_WINDOW_SIZE;
-        if window_end > upper_bound {
-            cold_path();
-            break;
-        }
-        let window = &base[window_start..window_end];
-        let hash = seed_hash(window);
+    for chunk in base[1..upper_bound].chunks_exact(HASH_WINDOW_SIZE) {
+        let hash = seed_hash(chunk);
         debug_assert_ne!(hash, INVALID_HASH);
         if hash != prev_hash {
             prev_hash = hash;
@@ -220,7 +211,6 @@ pub fn create_delta_index_custom_stride(base: &[u8], _stride: u32) -> Option<Del
             cold_path();
             builder.push(INVALID_HASH);
         }
-        pos += HASH_WINDOW_SIZE as u32;
     }
 
     Some(builder.build())
