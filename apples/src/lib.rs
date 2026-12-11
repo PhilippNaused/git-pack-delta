@@ -18,7 +18,11 @@ pub fn create_modified(base: &[u8], difference: f64) -> Vec<u8> {
     );
     let mut r = rand::rngs::Xoshiro256PlusPlus::seed_from_u64(42);
     let mut target = Vec::with_capacity(base.len());
-    for chunk in base.chunks(44) {
+    let mut i = 0;
+    while i < base.len() {
+        let upper = (i + r.random_range(20..50)).min(base.len());
+        let chunk = &base[i..upper];
+        i = upper;
         if !r.random_bool(difference) {
             target.extend_from_slice(chunk);
             continue;

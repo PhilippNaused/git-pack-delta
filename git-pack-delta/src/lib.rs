@@ -33,7 +33,6 @@ pub use encode::get_delta_len;
 pub use encode::write_delta_to;
 pub use index::DeltaIndex;
 pub use index::create_delta_index_custom;
-pub use index::create_delta_index_custom_stride;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 mod cpu;
@@ -130,7 +129,11 @@ mod tests {
         );
         let mut r = rand::rngs::Xoshiro256PlusPlus::seed_from_u64(42);
         let mut target = Vec::with_capacity(base.len());
-        for chunk in base.chunks(44) {
+        let mut i = 0;
+        while i < base.len() {
+            let upper = (i + r.random_range(20..50)).min(base.len());
+            let chunk = &base[i..upper];
+            i = upper;
             if !r.random_bool(difference) {
                 target.extend_from_slice(chunk);
                 continue;
@@ -170,17 +173,17 @@ mod tests {
 
     #[test]
     fn test_round_trip_001() {
-        test_round_trip(0.01, 38);
+        test_round_trip(0.01, 61);
     }
 
     #[test]
     fn test_round_trip_005() {
-        test_round_trip(0.05, 114);
+        test_round_trip(0.05, 177);
     }
 
     #[test]
     fn test_round_trip_100() {
-        test_round_trip(1.0, 1577);
+        test_round_trip(1.0, 3740);
     }
 
     fn test_round_trip(diff: f64, exp: usize) {

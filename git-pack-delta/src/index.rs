@@ -76,7 +76,7 @@ impl IndexBuilder {
 
     fn push(&mut self, hash: u32) {
         let bucket = (hash & (self.n_buckets - 1) as u32) as usize;
-        debug_assert!(self.list.spare_capacity_mut().len() > 0);
+        debug_assert!(!self.list.spare_capacity_mut().is_empty());
         self.list.push(hash);
         if hash != INVALID_HASH {
             self.total += 1;
@@ -165,21 +165,6 @@ impl IndexBuilder {
 ///
 /// Returns [`None`] if `base` is too small (`base.len()` < [`HASH_WINDOW_SIZE`]).
 pub fn create_delta_index_custom(base: &[u8]) -> Option<DeltaIndex> {
-    create_delta_index_custom_stride(base, 16)
-}
-
-/// Creates a delta hash index from a base buffer using a specified `stride` (hash interval).
-///
-/// Smaller values for `stride` improve compression, but use more memory.
-/// [`create_delta_index_custom`] uses a stride of `16`.
-///
-/// Returns [`None`] if `base` is too small (`base.len()` < [`HASH_WINDOW_SIZE`]).
-///
-/// # Panic
-///
-/// If `stride` is `0`
-pub fn create_delta_index_custom_stride(base: &[u8], _stride: u32) -> Option<DeltaIndex> {
-    // assert!(stride > 0);
     let base_len = base.len();
     if base_len == 0 {
         cold_path();
@@ -201,7 +186,7 @@ pub fn create_delta_index_custom_stride(base: &[u8], _stride: u32) -> Option<Del
     let mut prev_hash = INVALID_HASH;
 
     // iterate over the source buffer and fill the hash table with fingerprints
-    for chunk in base[1..upper_bound].chunks_exact(HASH_WINDOW_SIZE) {
+    for chunk in base[1..upper_bound].as_chunks::<HASH_WINDOW_SIZE>().0 {
         let hash = seed_hash(chunk);
         debug_assert_ne!(hash, INVALID_HASH);
         if hash != prev_hash {
