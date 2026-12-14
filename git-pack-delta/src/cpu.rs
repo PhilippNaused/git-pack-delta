@@ -150,11 +150,7 @@ mod aarch64 {
     }
 }
 
-#[cfg(not(any(
-    target_arch = "x86",
-    target_arch = "x86_64",
-    target_arch = "aarch64"
-)))]
+#[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
 mod other {
     use super::*;
 
@@ -193,11 +189,7 @@ mod tests {
             assert_eq!(flags.has_sve(), is_aarch64_feature_detected!("sve"));
             assert_eq!(flags.has_sve2(), is_aarch64_feature_detected!("sve2"));
         }
-        #[cfg(not(any(
-            target_arch = "x86",
-            target_arch = "x86_64",
-            target_arch = "aarch64"
-        )))]
+        #[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
         {
             _ = flags;
         }

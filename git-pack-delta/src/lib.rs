@@ -19,9 +19,12 @@ extern crate alloc;
 
 mod decode;
 mod encode;
+#[doc(hidden)]
 pub mod hash;
 mod index;
+#[doc(hidden)]
 pub mod match_bytes;
+#[doc(hidden)]
 pub mod varint;
 
 const COPY_CMD_FLAG: u8 = 0x80;

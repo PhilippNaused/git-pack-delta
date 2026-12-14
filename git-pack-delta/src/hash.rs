@@ -8,7 +8,7 @@ pub const HASH_WINDOW_SIZE: usize = 16;
 use HASH_WINDOW_SIZE as SIZE;
 
 /// 2^24 + 2^8 + 0x93
-/// https://en.wikipedia.org/wiki/Fowler–Noll–Vo_hash_function
+/// <https://en.wikipedia.org/wiki/Fowler–Noll–Vo_hash_function>
 const FNV_PRIME: u32 = 0x01000193;
 const FNV_PRIME_INV: u32 = FNV_PRIME.wrapping_pow(SIZE as u32);
 
