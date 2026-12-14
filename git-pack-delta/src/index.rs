@@ -1,8 +1,9 @@
 //! <https://github.com/git/git/blob/master/diff-delta.c>
 
+use crate::CpuFlags;
 use crate::hash::HASH_WINDOW_SIZE;
 use crate::hash::INVALID_HASH;
-use crate::hash::seed_hash;
+use crate::hash::seed_hash_cpu;
 use core::hint::cold_path;
 
 /// maximum hash entry list for the same hash bucket
@@ -186,9 +187,11 @@ pub fn create_delta_index_custom(base: &[u8]) -> Option<DeltaIndex> {
 
     let mut prev_hash = INVALID_HASH;
 
+    let cpu = CpuFlags::default();
+
     // iterate over the source buffer and fill the hash table with fingerprints
     for chunk in base[1..upper_bound].as_chunks::<HASH_WINDOW_SIZE>().0 {
-        let hash = seed_hash(chunk);
+        let hash = seed_hash_cpu(chunk, cpu);
         debug_assert_ne!(hash, INVALID_HASH);
         if hash != prev_hash {
             prev_hash = hash;
@@ -298,7 +301,7 @@ mod tests {
     fn index_for_bad_data() {
         let text = b"0123456789abcdef_123456789abcdef";
         assert!(text.len().is_multiple_of(HASH_WINDOW_SIZE));
-        let hash = seed_hash(&text[1..=16]);
+        let hash = seed_hash_cpu(&text[1..=16], CpuFlags::default());
         let data = text.repeat(100);
         let index = create_delta_index_custom(&data).unwrap();
         let c = index.iter_offsets(hash).count();

@@ -150,6 +150,27 @@ mod aarch64 {
     }
 }
 
+#[cfg(not(any(
+    target_arch = "x86",
+    target_arch = "x86_64",
+    target_arch = "aarch64"
+)))]
+mod other {
+    use super::*;
+
+    impl core::fmt::Debug for CpuFlags {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.debug_struct("CpuFlags").finish()
+        }
+    }
+
+    impl CpuFlags {
+        pub(super) const fn new() -> Self {
+            Self(0)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,6 +192,14 @@ mod tests {
             assert_eq!(flags.has_neon(), is_aarch64_feature_detected!("neon"));
             assert_eq!(flags.has_sve(), is_aarch64_feature_detected!("sve"));
             assert_eq!(flags.has_sve2(), is_aarch64_feature_detected!("sve2"));
+        }
+        #[cfg(not(any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "aarch64"
+        )))]
+        {
+            _ = flags;
         }
     }
 }

@@ -1,8 +1,9 @@
 //! <https://github.com/git/git/blob/master/diff-delta.c>
 
+use crate::cpu::CpuFlags;
 use crate::hash::HASH_WINDOW_SIZE;
 use crate::hash::roll_hash;
-use crate::hash::seed_hash;
+use crate::hash::seed_hash_cpu;
 use crate::index::DeltaIndex;
 use crate::match_bytes;
 use crate::varint;
@@ -50,6 +51,7 @@ pub fn get_delta_len(
 /// Requires a reusable `index` over the `base`.
 /// Returns [`None`] if the output would be larger than `max_output_len`.
 /// Assumes that `writer` is empty.
+#[expect(clippy::too_many_lines)] // TODO: fix
 pub fn write_delta_to(
     base: &[u8],
     index: &DeltaIndex,
@@ -70,8 +72,9 @@ pub fn write_delta_to(
 
     let initial_size = cmp::min(HASH_WINDOW_SIZE, target_len);
     let initial_data = &target[..initial_size];
+    let cpu = CpuFlags::default();
     // initialize the rolling hash:
-    let mut hash = seed_hash(initial_data);
+    let mut hash = seed_hash_cpu(initial_data, cpu);
     let mut insert_count = initial_size; // size of pending insert command
     let mut target_pos = initial_size; // ptr in target
     let mut match_off: u32 = 0; // offset of current match
@@ -90,9 +93,11 @@ pub fn write_delta_to(
             );
             // find match
             for ref_start in index.iter_offsets(hash) {
-                let new_len =
-                    match_bytes::count_matches(&base[ref_start as usize..], &target[target_pos..])
-                        as u32;
+                let new_len = match_bytes::count_matches_cpu(
+                    &base[ref_start as usize..],
+                    &target[target_pos..],
+                    cpu,
+                ) as u32;
                 if new_len > match_len {
                     // found a better match
                     match_off = ref_start;
@@ -154,7 +159,7 @@ pub fn write_delta_to(
                 // re-seed hash
                 debug_assert!(target_pos >= HASH_WINDOW_SIZE);
                 let window = &target[target_pos - HASH_WINDOW_SIZE..target_pos];
-                hash = seed_hash(window);
+                hash = seed_hash_cpu(window, cpu);
             }
         }
 

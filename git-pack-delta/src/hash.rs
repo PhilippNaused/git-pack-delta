@@ -1,6 +1,5 @@
 //! Rabin–Karp style rolling hash using the FNV prime as base mod 2^32.
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 use crate::CpuFlags;
 
 pub const INVALID_HASH: u32 = !0;
@@ -26,10 +25,17 @@ const POWERS: [u32; SIZE] = {
 
 #[inline(always)]
 pub fn seed_hash(data: &[u8]) -> u32 {
+    seed_hash_cpu(data, CpuFlags::default())
+}
+
+#[inline(always)]
+#[allow(unused_variables)]
+pub(crate) fn seed_hash_cpu(data: &[u8], cpu: CpuFlags) -> u32 {
     let array: &[u8; SIZE] = data.try_into().expect("slice with incorrect length");
     cfg_select! {
         all(target_feature = "avx512f", target_feature = "avx512dq") => unsafe { seed_avx512(array) },
-        any(target_arch = "x86", target_arch = "x86_64") => seed_hash_x86(array, CpuFlags::default()),
+        any(target_arch = "x86", target_arch = "x86_64") => seed_hash_x86(array, cpu),
+        // TODO: add aarch64 optimized version
         _ => seed_scalar(array),
     }
 }

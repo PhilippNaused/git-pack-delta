@@ -7,7 +7,6 @@ use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::CpuFlags;
 
 // TODO: try returning u32 on all paths
@@ -19,11 +18,17 @@ use crate::CpuFlags;
 /// ```
 #[inline(always)]
 pub fn count_matches(a: &[u8], b: &[u8]) -> usize {
+    count_matches_cpu(a, b, CpuFlags::default())
+}
+
+#[inline(always)]
+#[allow(unused_variables)]
+pub(crate) fn count_matches_cpu(a: &[u8], b: &[u8], cpu: CpuFlags) -> usize {
     cfg_select! {
         // target_feature = "neon" => unsafe { count_matches_neon(a, b) },
         target_feature = "avx512bw" => unsafe { count_matches_avx512bw(a, b) },
-        any(target_arch = "x86", target_arch = "x86_64") => count_matches_x86(a, b, CpuFlags::default()),
-        target_arch = "aarch64" => count_matches_aarch64(a, b, CpuFlags::default()),
+        any(target_arch = "x86", target_arch = "x86_64") => count_matches_x86(a, b, cpu),
+        target_arch = "aarch64" => count_matches_aarch64(a, b, cpu),
         _ => count_matches_u128(a, b),
     }
 }
