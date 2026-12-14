@@ -42,3 +42,21 @@ jobs:
 
     - name: 📚 Generate Documentation
       run: cargo doc --no-deps --all-features
+
+  wasm:
+    name: Wasm
+    runs-on: ubuntu-latest
+    steps:
+    - name: ⤵️ Checkout Source
+      uses: actions/checkout@v7
+
+    - name: 🦀 Set up Rust Toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: wasm32-unknown-emscripten
+
+    - name: 🔨 Build
+      run: cargo build --all-targets --all-features --future-incompat-report --target=wasm32-unknown-emscripten
+
+    - name: 📎 Run Clippy
+      run: cargo clippy --all-targets --no-deps --all-features --target=wasm32-unknown-emscripten
