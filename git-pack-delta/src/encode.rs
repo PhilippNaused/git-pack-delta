@@ -8,6 +8,7 @@ use crate::match_bytes;
 use crate::varint;
 use crate::{COPY_CMD_FLAG, ZERO_COPY_LEN};
 use core::cmp;
+use core::hint::cold_path;
 
 /// Maximum length of an insert instruction
 const MAX_INSERT_LEN: usize = 127;
@@ -59,6 +60,7 @@ pub fn write_delta_to(
     let base_len = base.len();
     let target_len = target.len();
     if target_len == 0 {
+        cold_path();
         return None;
     }
     debug_assert_eq!(writer.len(), 0);
@@ -145,6 +147,7 @@ pub fn write_delta_to(
             match_off = match_off.saturating_add(copy_length);
             match_len -= copy_length;
             if match_off == u32::MAX {
+                cold_path();
                 match_len = 0;
             }
             if match_len < GOOD_MATCH_LENGTH {
@@ -156,6 +159,7 @@ pub fn write_delta_to(
         }
 
         if writer.len() > max_output_len {
+            cold_path();
             return None;
         }
     }
@@ -164,11 +168,13 @@ pub fn write_delta_to(
     if insert_count > 0 {
         // flush remaining insert instruction
         if writer.len() + insert_count + 1 > max_output_len {
+            cold_path();
             return None;
         }
         writer.emit_literal(&target[target_len - insert_count..target_len]);
     } else {
         if writer.len() > max_output_len {
+            cold_path();
             return None;
         }
     }

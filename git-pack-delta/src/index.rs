@@ -175,6 +175,7 @@ pub fn create_delta_index_custom(base: &[u8]) -> Option<DeltaIndex> {
     let upper_bound = base_len.min(MAX_SIZE);
     let entries_count = ((upper_bound - 1) / HASH_WINDOW_SIZE) as u32;
     if entries_count == 0 {
+        cold_path();
         return None;
     }
     let n_buckets = get_bucket_count(entries_count) as usize;
