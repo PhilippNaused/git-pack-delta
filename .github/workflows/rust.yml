@@ -53,10 +53,10 @@ jobs:
     - name: 🦀 Set up Rust Toolchain
       uses: dtolnay/rust-toolchain@stable
       with:
-        targets: wasm32-unknown-emscripten
+        targets: wasm32-unknown-unknown
 
     - name: 🔨 Build
-      run: cargo build --all-features --future-incompat-report --target=wasm32-unknown-emscripten
+      run: cargo build --target wasm32-unknown-unknown --all-targets -p git-pack-delta --future-incompat-report
 
     - name: 📎 Run Clippy
-      run: cargo clippy --no-deps --all-features --target=wasm32-unknown-emscripten
+      run: cargo clippy --no-deps --all-features --target wasm32-unknown-unknown -p git-pack-delta
