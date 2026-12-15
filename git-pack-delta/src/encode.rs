@@ -108,7 +108,7 @@ pub fn write_delta_to(
                     &base[ref_start as usize..],
                     &target[target_pos..],
                     cpu,
-                ) as u32;
+                );
                 if likely(new_len > match_len) {
                     // found a better match
                     match_off = ref_start;
@@ -139,7 +139,7 @@ pub fn write_delta_to(
             let extend = match_bytes::count_matches_rev(
                 &base[..match_off as usize],
                 &target[target_pos - insert_count..target_pos],
-            );
+            ) as usize;
             debug_assert!(extend <= insert_count);
             // dbg!(extend);
 
