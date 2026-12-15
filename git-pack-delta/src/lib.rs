@@ -21,6 +21,7 @@ mod decode;
 mod encode;
 #[doc(hidden)]
 pub mod hash;
+mod hint;
 mod index;
 #[doc(hidden)]
 pub mod match_bytes;

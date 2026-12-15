@@ -4,7 +4,7 @@ use crate::CpuFlags;
 use crate::hash::HASH_WINDOW_SIZE;
 use crate::hash::INVALID_HASH;
 use crate::hash::seed_hash_cpu;
-use core::hint::cold_path;
+use crate::hint::*;
 
 /// maximum hash entry list for the same hash bucket
 const HASH_LIMIT: usize = 64;
@@ -42,7 +42,7 @@ impl DeltaIndex {
         debug_assert!(lo <= hi);
         self.entries[lo..hi]
             .iter()
-            .filter(move |i| i.hash == hash)
+            .filter(move |i| unlikely(i.hash == hash))
             .map(|i| i.offset)
     }
 
@@ -79,7 +79,7 @@ impl IndexBuilder {
         let bucket = (hash & (self.n_buckets - 1) as u32) as usize;
         debug_assert!(!self.list.spare_capacity_mut().is_empty());
         self.list.push(hash);
-        if hash != INVALID_HASH {
+        if likely(hash != INVALID_HASH) {
             self.total += 1;
             self.counts[bucket + 1] += 1;
         }

@@ -4,12 +4,12 @@ use crate::cpu::CpuFlags;
 use crate::hash::HASH_WINDOW_SIZE;
 use crate::hash::roll_hash;
 use crate::hash::seed_hash_cpu;
+use crate::hint::*;
 use crate::index::DeltaIndex;
 use crate::match_bytes;
 use crate::varint;
 use crate::{COPY_CMD_FLAG, ZERO_COPY_LEN};
 use core::cmp;
-use core::hint::cold_path;
 
 /// Maximum length of an insert instruction
 const MAX_INSERT_LEN: usize = 127;
@@ -85,7 +85,7 @@ pub fn write_delta_to(
 
     while target_pos < target_len {
         debug_assert!(target_pos >= HASH_WINDOW_SIZE);
-        if match_len < GOOD_MATCH_LENGTH {
+        if likely(match_len < GOOD_MATCH_LENGTH) {
             // update rolling hash
             hash = roll_hash(
                 hash,
@@ -113,23 +113,25 @@ pub fn write_delta_to(
                     &target[target_pos..],
                     cpu,
                 ) as u32;
-                if new_len > match_len {
+                if likely(new_len > match_len) {
                     // found a better match
                     match_off = ref_start;
                     match_len = new_len;
                     if match_len >= GOOD_MATCH_LENGTH {
+                        cold_path();
                         break; // good enough
                     }
                 }
             }
         }
 
-        if match_len < 4 {
+        if likely(match_len < 4) {
             // bad match => use insert command instead
             insert_count += 1;
             target_pos += 1;
             debug_assert!(insert_count <= MAX_INSERT_LEN);
             if insert_count == MAX_INSERT_LEN {
+                cold_path();
                 // flush insert command when it reaches max length
                 writer.emit_literal(&target[target_pos - insert_count..target_pos]);
                 insert_count = 0;
@@ -145,7 +147,7 @@ pub fn write_delta_to(
             );
             // dbg!(extend);
 
-            if extend > 0 {
+            if likely(extend > 0) {
                 match_off -= extend as u32;
                 match_len += extend as u32;
                 insert_count -= extend;
@@ -170,7 +172,7 @@ pub fn write_delta_to(
                 cold_path();
                 match_len = 0;
             }
-            if match_len < GOOD_MATCH_LENGTH {
+            if likely(match_len < GOOD_MATCH_LENGTH) {
                 // re-seed hash
                 debug_assert!(target_pos >= HASH_WINDOW_SIZE);
                 let window = &target[target_pos - HASH_WINDOW_SIZE..target_pos];
