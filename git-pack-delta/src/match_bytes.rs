@@ -16,7 +16,7 @@ use crate::CpuFlags;
 /// let i = git_pack_delta::match_bytes::count_matches(b"Hello, World!", b"Hello, world!");
 /// assert_eq!(i, 7);
 /// ```
-#[inline(always)]
+#[inline]
 pub fn count_matches(a: &[u8], b: &[u8]) -> usize {
     count_matches_cpu(a, b, CpuFlags::default())
 }
@@ -59,19 +59,80 @@ fn count_matches_aarch64(a: &[u8], b: &[u8], cpu: CpuFlags) -> usize {
 }
 
 /// Fallback implementation for when the remaining bytes do not fit into a full word.
-#[inline]
 fn count_matches_u8(a: &[u8], b: &[u8]) -> usize {
     a.iter().zip(b).take_while(|(x, y)| **x == **y).count()
 }
 
 #[inline]
-pub fn count_matches_rev(a: &[u8], b: &[u8], n: usize) -> usize {
+pub fn count_matches_rev(a: &[u8], b: &[u8]) -> usize {
+    cfg_select! {
+        target_pointer_width = "64" => count_matches_rev_u128(a, b),
+        _ => count_matches_rev_usize(a, b),
+    }
+}
+
+fn count_matches_rev_scalar(a: &[u8], b: &[u8]) -> usize {
     a.iter()
         .rev()
         .zip(b.iter().rev())
-        .take(n)
         .take_while(|(x, y)| **x == **y)
         .count()
+}
+
+#[allow(unused)]
+fn count_matches_rev_usize(a: &[u8], b: &[u8]) -> usize {
+    let len = a.len().min(b.len());
+    let a = &a[a.len() - len..];
+    let b = &b[b.len() - len..];
+    debug_assert_eq!(a.len(), b.len());
+    debug_assert_eq!(a.len(), len);
+    let mut i = 0;
+    const SIZE: usize = core::mem::size_of::<usize>();
+    while i + SIZE <= len {
+        let offset = len - i - SIZE;
+        unsafe {
+            let a = usize::from_ne_bytes(a[offset..offset + SIZE].try_into().unwrap_unchecked());
+            let b = usize::from_ne_bytes(b[offset..offset + SIZE].try_into().unwrap_unchecked());
+            let c = a ^ b;
+            if c != 0 {
+                let z = cfg_select! {
+                    target_endian = "little" => c.leading_zeros(),
+                    _ => c.trailing_zeros(),
+                };
+                return i + ({ z / 8 } as usize);
+            }
+        }
+        i += SIZE;
+    }
+    i + count_matches_rev_scalar(&a[..len - i], &b[..len - i])
+}
+
+#[cfg(target_pointer_width = "64")]
+fn count_matches_rev_u128(a: &[u8], b: &[u8]) -> usize {
+    let len = a.len().min(b.len());
+    let a = &a[a.len() - len..];
+    let b = &b[b.len() - len..];
+    debug_assert_eq!(a.len(), b.len());
+    debug_assert_eq!(a.len(), len);
+    let mut i = 0;
+    const SIZE: usize = core::mem::size_of::<u128>();
+    while i + SIZE <= len {
+        let offset = len - i - SIZE;
+        unsafe {
+            let a = u128::from_ne_bytes(a[offset..offset + SIZE].try_into().unwrap_unchecked());
+            let b = u128::from_ne_bytes(b[offset..offset + SIZE].try_into().unwrap_unchecked());
+            let c = a ^ b;
+            if c != 0 {
+                let z = cfg_select! {
+                    target_endian = "little" => c.leading_zeros(),
+                    _ => c.trailing_zeros(),
+                };
+                return i + ({ z / 8 } as usize);
+            }
+        }
+        i += SIZE;
+    }
+    i + count_matches_rev_scalar(&a[..len - i], &b[..len - i])
 }
 
 trait NumWord: Sized {
@@ -79,7 +140,6 @@ trait NumWord: Sized {
     // both methods must be "unsafe" to use #[target_feature]
     unsafe fn from_ne_slice(bytes: &[u8]) -> Self;
     unsafe fn count_matches(a: Self, b: Self) -> Option<usize>;
-    // TODO: implement reverse match for usize
 }
 
 impl NumWord for u128 {
@@ -200,7 +260,6 @@ impl NumWord for aarch64::uint8x16_t {
         debug_assert!(bytes.len() >= Self::SIZE);
         unsafe { aarch64::vld1q_u8(bytes.as_ptr().cast()) }
     }
-    #[inline]
     #[target_feature(enable = "neon")]
     unsafe fn count_matches(a: Self, b: Self) -> Option<usize> {
         let c = aarch64::vceqq_u8(a, b);
@@ -216,7 +275,7 @@ impl NumWord for aarch64::uint8x16_t {
 }
 
 #[allow(unused)]
-pub fn count_matches_u128(a: &[u8], b: &[u8]) -> usize {
+fn count_matches_u128(a: &[u8], b: &[u8]) -> usize {
     count_matches_word::<u128>(a, b)
 }
 
@@ -225,7 +284,7 @@ pub fn count_matches_u128(a: &[u8], b: &[u8]) -> usize {
 #[allow(unused)]
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
-pub fn count_matches_neon(a: &[u8], b: &[u8]) -> usize {
+fn count_matches_neon(a: &[u8], b: &[u8]) -> usize {
     count_matches_word::<aarch64::uint8x16_t>(a, b)
 }
 
@@ -234,7 +293,7 @@ pub fn count_matches_neon(a: &[u8], b: &[u8]) -> usize {
 #[allow(unused)]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "sse2")]
-pub unsafe fn count_matches_sse2(a: &[u8], b: &[u8]) -> usize {
+unsafe fn count_matches_sse2(a: &[u8], b: &[u8]) -> usize {
     count_matches_word::<__m128i>(a, b)
 }
 
@@ -243,7 +302,7 @@ pub unsafe fn count_matches_sse2(a: &[u8], b: &[u8]) -> usize {
 #[allow(unused)]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
-pub unsafe fn count_matches_avx2(a: &[u8], b: &[u8]) -> usize {
+unsafe fn count_matches_avx2(a: &[u8], b: &[u8]) -> usize {
     count_matches_word::<__m256i>(a, b)
 }
 
@@ -252,11 +311,10 @@ pub unsafe fn count_matches_avx2(a: &[u8], b: &[u8]) -> usize {
 #[allow(unused)]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx512bw")]
-pub unsafe fn count_matches_avx512bw(a: &[u8], b: &[u8]) -> usize {
+unsafe fn count_matches_avx512bw(a: &[u8], b: &[u8]) -> usize {
     count_matches_word::<__m512i>(a, b)
 }
 
-#[inline(always)]
 fn count_matches_word<T: NumWord>(a: &[u8], b: &[u8]) -> usize {
     let max = a.len().min(b.len());
     let mut a = &a[..max];
@@ -369,17 +427,29 @@ mod tests {
     }
 
     #[test]
-    fn test_count_matches_rev() {
-        assert_eq!(count_matches_rev(b"hello", b"hello", 10), 5);
-        assert_eq!(count_matches_rev(b"hello", b"world", 10), 0);
-        assert_eq!(count_matches_rev(b"hello", b"jello", 10), 4);
-        assert_eq!(count_matches_rev(b"hello", b"jello", 2), 2);
-        assert_eq!(count_matches_rev(b"world!", b"hello, world!", 7), 6);
-        assert_eq!(count_matches_rev(b"world!", b"hello, world!", 4), 4);
-        assert_eq!(count_matches_rev(b"hello, world!", b"world!", 7), 6);
-        assert_eq!(count_matches_rev(b"hello, world!", b"world!", 4), 4);
-        assert_eq!(count_matches_rev(b"", b"hello", 10), 0);
-        assert_eq!(count_matches_rev(b"hello", b"", 10), 0);
+    fn test_count_matches_rev_scalar() {
+        test_count_matches_rev(count_matches_rev_scalar);
+    }
+
+    #[test]
+    fn test_count_matches_rev_usize() {
+        test_count_matches_rev(count_matches_rev_usize);
+    }
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn test_count_matches_rev_u128() {
+        test_count_matches_rev(count_matches_rev_u128);
+    }
+
+    fn test_count_matches_rev(counter: fn(&[u8], &[u8]) -> usize) {
+        assert_eq!(counter(b"hello", b"hello"), 5);
+        assert_eq!(counter(b"hello", b"world"), 0);
+        assert_eq!(counter(b"hello", b"jello"), 4);
+        assert_eq!(counter(b"world!", b"hello, world!"), 6);
+        assert_eq!(counter(b"hello, world!", b"world!"), 6);
+        assert_eq!(counter(b"", b"hello"), 0);
+        assert_eq!(counter(b"hello", b""), 0);
 
         for _ in 0..1000 {
             let size = rand::random_range(1..=1024);
@@ -388,7 +458,7 @@ mod tests {
             let mut buf2 = buf.clone();
             let ixd = rand::random_range(0..buf2.len());
             buf2[ixd] ^= 0xFF; // modify one byte
-            let match_len = count_matches_rev(&buf, &buf2, size);
+            let match_len = counter(&buf, &buf2);
             assert_eq!(match_len, size - ixd - 1);
         }
     }

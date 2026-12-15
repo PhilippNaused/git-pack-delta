@@ -138,9 +138,9 @@ pub fn write_delta_to(
             // try to back-extend the match to include the pending insert bytes
             let extend = match_bytes::count_matches_rev(
                 &base[..match_off as usize],
-                &target[..target_pos],
-                insert_count,
+                &target[target_pos - insert_count..target_pos],
             );
+            debug_assert!(extend <= insert_count);
             // dbg!(extend);
 
             if likely(extend > 0) {
