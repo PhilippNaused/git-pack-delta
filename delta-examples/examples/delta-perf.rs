@@ -51,7 +51,7 @@ fn main() {
     let mut infos: Vec<_> = data
         .into_par_iter()
         .map(|d| {
-            let index = git_pack_delta::create_delta_index_custom(&d);
+            let index = git_pack_delta::create_delta_index(&d);
             FileInfo {
                 data: d,
                 index,
@@ -110,7 +110,7 @@ fn main() {
         let base = &infos[idx];
         let index = base.index.as_ref().unwrap();
         let mut delta = Vec::with_capacity(best_size);
-        git_pack_delta::write_delta_to(&base.data, index, &target.data, best_size, &mut delta)
+        git_pack_delta::write_delta_into(&base.data, index, &target.data, best_size, &mut delta)
             .unwrap();
         assert_eq!(delta.len(), best_size);
         let target = &mut infos[i];

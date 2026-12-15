@@ -25,21 +25,46 @@ mod hint;
 mod index;
 #[doc(hidden)]
 pub mod match_bytes;
-#[doc(hidden)]
-pub mod varint;
+mod varint;
 
 const COPY_CMD_FLAG: u8 = 0x80;
 const ZERO_COPY_LEN: u32 = 0x10000;
 
 pub use decode::DiffDecodeError;
-pub use encode::DeltaWriter;
 pub use encode::get_delta_len;
-pub use encode::write_delta_to;
+use encode::write_delta_to;
 pub use index::DeltaIndex;
-pub use index::create_delta_index_custom;
+use index::create_delta_index_custom;
 
 mod cpu;
 use cpu::CpuFlags;
+
+pub fn write_delta_into(
+    base: &[u8],
+    index: &DeltaIndex,
+    target: &[u8],
+    max_output_len: usize,
+    vec: &mut Vec<u8>,
+) -> Option<usize> {
+    const MAX_INITIAL_CAP: usize = 8192; // same as git
+    let mut initial_cap = MAX_INITIAL_CAP.min(target.len() / 2);
+    let max_op_size = 5 + 5 + 1 + hash::HASH_WINDOW_SIZE + 7;
+    if initial_cap >= max_output_len {
+        initial_cap = max_output_len + max_op_size + 1;
+    }
+
+    vec.reserve(max_output_len.min(initial_cap));
+    let before = vec.len();
+    write_delta_to(base, index, target, max_output_len, vec)?;
+    let written = vec.len() - before;
+    debug_assert!(written <= max_output_len);
+    #[cfg(debug_assertions)]
+    {
+        let len = get_delta_len(base, index, target, max_output_len).unwrap();
+        assert_eq!(written, len);
+    }
+    Some(written)
+}
 
 /// Writes delta encoding that can re-create `target` from `base` into a [`Vec<u8>`].
 ///
@@ -51,21 +76,9 @@ pub fn write_delta_to_vec(
     target: &[u8],
     max_output_len: usize,
 ) -> Option<Vec<u8>> {
-    const MAX_INITIAL_CAP: usize = 8192; // same as git
-    let mut initial_cap = MAX_INITIAL_CAP.min(target.len() / 2);
-    let max_op_size = 5 + 5 + 1 + hash::HASH_WINDOW_SIZE + 7;
-    if initial_cap >= max_output_len {
-        initial_cap = max_output_len + max_op_size + 1;
-    }
-
-    let mut output = Vec::with_capacity(max_output_len.min(initial_cap));
-    write_delta_to(base, index, target, max_output_len, &mut output)?;
-    debug_assert!(output.len() <= max_output_len);
-    #[cfg(debug_assertions)]
-    {
-        let len = get_delta_len(base, index, target, max_output_len).unwrap();
-        assert_eq!(output.len(), len);
-    }
+    let mut output = Vec::new();
+    let l = write_delta_into(base, index, target, max_output_len, &mut output)?;
+    debug_assert_eq!(l, output.len());
     Some(output)
 }
 

@@ -26,9 +26,6 @@ pub trait DeltaWriter {
     fn emit_copy(&mut self, offset: u32, length: u32);
     /// Returns the total length of the emitted delta instructions.
     fn len(&self) -> usize;
-    fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
 }
 
 /// Returns the length of the delta encoding for the given base and target using the specified index.
