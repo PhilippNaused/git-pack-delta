@@ -46,7 +46,7 @@ use cpu::CpuFlags;
 /// Returns [`None`] if the output would be larger than `max_output_len`.
 pub fn write_delta_to_vec(
     base: &[u8],
-    index: &DeltaIndex,
+    index: &DeltaIndex, // TODO: replace with Option<&DeltaIndex>
     target: &[u8],
     max_output_len: usize,
 ) -> Option<Vec<u8>> {

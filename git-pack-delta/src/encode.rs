@@ -74,6 +74,7 @@ pub fn write_delta_to(
     let initial_data = &target[..initial_size];
     let cpu = CpuFlags::default();
     // initialize the rolling hash:
+    // TODO: use Option<u32>
     let mut hash = seed_hash_cpu(initial_data, cpu);
     let mut insert_count = initial_size; // size of pending insert command
     let mut target_pos = initial_size; // ptr in target
