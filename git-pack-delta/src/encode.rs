@@ -94,6 +94,20 @@ pub fn write_delta_to(
             );
             // find match
             for ref_start in index.iter_offsets(hash) {
+                if match_len > 0 {
+                    let base_end = ref_start as usize + match_len as usize;
+                    let target_end = target_pos + match_len as usize;
+                    if base_end >= base_len || target_end >= target_len {
+                        cold_path();
+                        // match would go out of bounds
+                        continue;
+                    }
+                    if base[base_end] != target[target_end] {
+                        // mismatch at the next byte => not better match
+                        continue;
+                    }
+                    cold_path();
+                }
                 let new_len = match_bytes::count_matches_cpu(
                     &base[ref_start as usize..],
                     &target[target_pos..],
