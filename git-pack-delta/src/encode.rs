@@ -58,7 +58,7 @@ pub fn write_delta_to(
 ) -> Option<()> {
     let base_len = base.len();
     let target_len = target.len();
-    if target_len == 0 {
+    if target_len < HASH_WINDOW_SIZE {
         cold_path();
         return None;
     }
@@ -67,13 +67,12 @@ pub fn write_delta_to(
     writer.emit_varint(base_len, true);
     writer.emit_varint(target_len, false);
 
-    let initial_size = cmp::min(HASH_WINDOW_SIZE, target_len);
-    let initial_data = &target[..initial_size];
+    let initial_data = &target[..HASH_WINDOW_SIZE];
     let cpu = CpuFlags::default();
     // initialize the rolling hash:
     let mut hash = seed_hash_cpu(initial_data, cpu);
-    let mut insert_count = initial_size; // size of pending insert command
-    let mut target_pos = initial_size; // ptr in target
+    let mut insert_count = HASH_WINDOW_SIZE; // size of pending insert command
+    let mut target_pos = HASH_WINDOW_SIZE; // ptr in target
     let mut match_off: u32 = 0; // offset of current match
     let mut match_len: u32 = 0; // length of current match
 
