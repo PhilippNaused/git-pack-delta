@@ -121,12 +121,11 @@ pub fn write_delta_to(
             }
         }
 
-        if likely(current_match_len < 4) {
-            // bad match => use insert command instead
+        if likely(current_match_len == 0) {
+            // no match => use insert command instead
             pending_insert_len += 1;
             target_pos += 1;
         } else {
-            // good match
             // try to back-extend the match to include the pending insert bytes
             let extend = match_bytes::count_matches_rev(
                 &base[..current_match_offset as usize],

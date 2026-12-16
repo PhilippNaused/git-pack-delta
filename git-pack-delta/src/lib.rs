@@ -194,17 +194,17 @@ mod tests {
 
     #[test]
     fn test_round_trip_001() {
-        test_round_trip(0.01, 61);
+        test_round_trip(0.01, 42);
     }
 
     #[test]
     fn test_round_trip_005() {
-        test_round_trip(0.05, 177);
+        test_round_trip(0.05, 185);
     }
 
     #[test]
     fn test_round_trip_100() {
-        test_round_trip(1.0, 3729);
+        test_round_trip(1.0, 2913);
     }
 
     fn test_round_trip(diff: f64, exp: usize) {
