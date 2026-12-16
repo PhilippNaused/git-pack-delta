@@ -9,7 +9,6 @@ use crate::index::DeltaIndex;
 use crate::match_bytes;
 use crate::varint;
 use crate::{COPY_CMD_FLAG, ZERO_COPY_LEN};
-use core::cmp;
 
 /// Maximum length of an insert instruction
 pub const MAX_INSERT_LEN: usize = 127;
@@ -27,6 +26,13 @@ pub trait DeltaWriter {
     fn emit_copy(&mut self, offset: u32, length: u32);
     /// Returns the total length of the emitted delta instructions.
     fn len(&self) -> usize;
+    /// Emits insert instructions with the given data.
+    /// This will automatically split the data into chunks of at most [`MAX_INSERT_LEN`].
+    fn emit_literals(&mut self, data: &[u8]) {
+        for chunk in data.chunks(MAX_INSERT_LEN) {
+            self.emit_literal(chunk);
+        }
+    }
 }
 
 /// Returns the length of the delta encoding for the given base and target using the specified index.
@@ -49,7 +55,6 @@ pub fn get_delta_len(
 /// Requires a reusable `index` over the `base`.
 /// Returns [`None`] if the output would be larger than `max_output_len`.
 /// Assumes that `writer` is empty.
-#[expect(clippy::too_many_lines)] // TODO: fix
 pub fn write_delta_to(
     base: &[u8],
     index: &DeltaIndex,
@@ -71,130 +76,95 @@ pub fn write_delta_to(
     let cpu = CpuFlags::default();
     // initialize the rolling hash:
     let mut hash = seed_hash_cpu(initial_data.try_into().unwrap(), cpu);
-    let mut insert_count = HASH_WINDOW_SIZE; // size of pending insert command
+    let mut pending_insert_len = HASH_WINDOW_SIZE; // size of pending insert command
     let mut target_pos = HASH_WINDOW_SIZE; // ptr in target
-    let mut match_off: u32 = 0; // offset of current match
-    let mut match_len: u32 = 0; // length of current match
 
-    while target_pos < target_len {
+    while target_pos < target_len && writer.len() <= max_output_len {
+        let mut current_match_offset: u32 = 0;
+        let mut current_match_len: u32 = 0;
         debug_assert!(target_pos >= HASH_WINDOW_SIZE);
-        if likely(match_len < GOOD_MATCH_LENGTH) {
-            // update rolling hash
-            hash = roll_hash(
-                hash,
-                target[target_pos - HASH_WINDOW_SIZE],
-                target[target_pos],
+        // update rolling hash
+        hash = roll_hash(
+            hash,
+            target[target_pos - HASH_WINDOW_SIZE],
+            target[target_pos],
+        );
+        // find matches
+        for new_offset in index.iter_offsets(hash) {
+            // check if the new match could extend the current match
+            let new_end = new_offset as usize + current_match_len as usize;
+            let target_end = target_pos + current_match_len as usize;
+            if new_end >= base_len || target_end >= target_len {
+                cold_path();
+                // match would go out of bounds
+                continue;
+            }
+            if base[new_end] != target[target_end] {
+                // mismatch at the next byte => not better match
+                continue;
+            }
+            cold_path();
+            // count the length of the match (SIMD accelerated)
+            let new_match_len = match_bytes::count_matches_cpu(
+                &base[new_offset as usize..],
+                &target[target_pos..],
+                cpu,
             );
-            // find match
-            for ref_start in index.iter_offsets(hash) {
-                if match_len > 0 {
-                    let base_end = ref_start as usize + match_len as usize;
-                    let target_end = target_pos + match_len as usize;
-                    if base_end >= base_len || target_end >= target_len {
-                        cold_path();
-                        // match would go out of bounds
-                        continue;
-                    }
-                    if base[base_end] != target[target_end] {
-                        // mismatch at the next byte => not better match
-                        continue;
-                    }
+            if likely(new_match_len > current_match_len) {
+                // found a better match
+                current_match_offset = new_offset;
+                current_match_len = new_match_len;
+                if current_match_len >= GOOD_MATCH_LENGTH {
                     cold_path();
-                }
-                let new_len = match_bytes::count_matches_cpu(
-                    &base[ref_start as usize..],
-                    &target[target_pos..],
-                    cpu,
-                );
-                if likely(new_len > match_len) {
-                    // found a better match
-                    match_off = ref_start;
-                    match_len = new_len;
-                    if match_len >= GOOD_MATCH_LENGTH {
-                        cold_path();
-                        break; // good enough
-                    }
+                    break; // good enough, stop searching for matches
                 }
             }
         }
 
-        if likely(match_len < 4) {
+        if likely(current_match_len < 4) {
             // bad match => use insert command instead
-            insert_count += 1;
+            pending_insert_len += 1;
             target_pos += 1;
-            debug_assert!(insert_count <= MAX_INSERT_LEN);
-            if insert_count == MAX_INSERT_LEN {
-                cold_path();
-                // flush insert command when it reaches max length
-                writer.emit_literal(&target[target_pos - insert_count..target_pos]);
-                insert_count = 0;
-            }
-            match_len = 0; // reset match size for next iteration
         } else {
             // good match
             // try to back-extend the match to include the pending insert bytes
             let extend = match_bytes::count_matches_rev(
-                &base[..match_off as usize],
-                &target[target_pos - insert_count..target_pos],
+                &base[..current_match_offset as usize],
+                &target[target_pos - pending_insert_len..target_pos],
             ) as usize;
-            debug_assert!(extend <= insert_count);
+            debug_assert!(extend <= pending_insert_len);
             // dbg!(extend);
 
             if likely(extend > 0) {
-                match_off -= extend as u32;
-                match_len += extend as u32;
-                insert_count -= extend;
+                current_match_offset -= extend as u32;
+                current_match_len += extend as u32;
+                pending_insert_len -= extend;
                 target_pos -= extend;
-
-                if insert_count > 0 {
-                    // flush remaining insert command
-                    writer.emit_literal(&target[target_pos - insert_count..target_pos]);
-                    insert_count = 0;
-                }
+            }
+            if unlikely(pending_insert_len > 0) {
+                // flush remaining insert commands
+                writer.emit_literals(&target[target_pos - pending_insert_len..target_pos]);
+                pending_insert_len = 0;
             }
 
-            // git still uses the v2 format where copy instructions are limited to 64KiB (ZERO_COPY_LEN).
-            // but we use v3, so a copy can be up to 16MiB (MAX_COPY_LEN)
-            let copy_length = cmp::min(match_len, MAX_COPY_LEN);
+            current_match_len = current_match_len.min(MAX_COPY_LEN);
+            writer.emit_copy(current_match_offset, current_match_len);
+            target_pos += current_match_len as usize;
 
-            writer.emit_copy(match_off, copy_length);
-            target_pos += copy_length as usize;
-            match_off = match_off.saturating_add(copy_length);
-            match_len -= copy_length;
-            if match_off == u32::MAX {
-                cold_path();
-                match_len = 0;
-            }
-            if likely(match_len < GOOD_MATCH_LENGTH) {
-                // re-seed hash
-                debug_assert!(target_pos >= HASH_WINDOW_SIZE);
-                let window = &target[target_pos - HASH_WINDOW_SIZE..target_pos];
-                hash = seed_hash_cpu(window.try_into().unwrap(), cpu);
-            }
-        }
-
-        if writer.len() > max_output_len {
-            cold_path();
-            return None;
+            // re-seed hash
+            debug_assert!(target_pos >= HASH_WINDOW_SIZE);
+            let window = &target[target_pos - HASH_WINDOW_SIZE..target_pos];
+            hash = seed_hash_cpu(window.try_into().unwrap(), cpu);
         }
     }
-
-    debug_assert!(insert_count <= MAX_INSERT_LEN);
-    if insert_count > 0 {
-        // flush remaining insert instruction
-        if writer.len() + insert_count + 1 > max_output_len {
-            cold_path();
-            return None;
-        }
-        writer.emit_literal(&target[target_len - insert_count..target_len]);
-    } else {
-        if writer.len() > max_output_len {
-            cold_path();
-            return None;
-        }
+    if pending_insert_len > 0 {
+        // flush remaining insert commands
+        writer.emit_literals(&target[target_len - pending_insert_len..target_len]);
     }
-
-    debug_assert!(writer.len() <= max_output_len);
+    if writer.len() > max_output_len {
+        cold_path();
+        return None;
+    }
     Some(())
 }
 

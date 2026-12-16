@@ -118,7 +118,7 @@ fn main() {
     }
 
     println!("computed deltas");
-    check_alloc(410);
+    check_alloc(409);
     let count_delta = infos.iter().filter(|info| info.delta.is_some()).count();
     w_assert_eq(count_delta, infos.len() - 1); // only one of the files is expected to fail delta creation.
     w_assert_eq(&infos.last().unwrap().delta, &None); // the last (and newest) file is expected to have no delta.
@@ -132,13 +132,13 @@ fn main() {
         .collect::<Vec<_>>();
     let max_delta = *delta_stats.iter().max().unwrap();
     println!("largest delta size: {} bytes", max_delta);
-    w_assert_eq(max_delta, 14498);
+    w_assert_eq(max_delta, 14467);
     let min_delta = *delta_stats.iter().min().unwrap();
     println!("smallest delta size: {} bytes", min_delta);
     w_assert_eq(min_delta, 10);
     let avg_delta = delta_stats.iter().sum::<usize>() as f64 / delta_stats.len() as f64;
     println!("average delta size: {:.2} bytes", avg_delta);
-    w_assert_eq(avg_delta, 288.8879725085911);
+    w_assert_eq(avg_delta, 287.8659793814433);
 
     let compressed_size = infos
         .iter()
@@ -155,7 +155,7 @@ fn main() {
         compressed_size / KB,
         (compressed_size as f64 / original_size as f64) * 100.0
     );
-    w_assert_eq(compressed_size, 642690);
+    w_assert_eq(compressed_size, 641203);
 
     // now decode them again
 
