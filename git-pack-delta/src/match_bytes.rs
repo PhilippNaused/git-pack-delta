@@ -33,6 +33,7 @@ pub(crate) fn count_matches_cpu(a: &[u8], b: &[u8], cpu: CpuFlags) -> u32 {
 
 #[inline]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[allow(unused)]
 fn count_matches_x86(a: &[u8], b: &[u8], cpu: CpuFlags) -> u32 {
     if cpu.has_avx512bw() {
         unsafe { count_matches_avx512bw(a, b) }

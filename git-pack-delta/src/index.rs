@@ -301,7 +301,7 @@ mod tests {
     fn index_for_bad_data() {
         let text = b"0123456789abcdef_123456789abcdef";
         assert!(text.len().is_multiple_of(HASH_WINDOW_SIZE));
-        let hash = seed_hash_cpu(&text[1..=16], CpuFlags::default());
+        let hash = seed_hash_cpu(&text[1..=16].try_into().unwrap(), CpuFlags::default());
         let data = text.repeat(100);
         let index = create_delta_index_custom(&data).unwrap();
         let c = index.iter_offsets(hash).count();

@@ -70,7 +70,7 @@ pub fn write_delta_to(
     let initial_data = &target[..HASH_WINDOW_SIZE];
     let cpu = CpuFlags::default();
     // initialize the rolling hash:
-    let mut hash = seed_hash_cpu(initial_data, cpu);
+    let mut hash = seed_hash_cpu(initial_data.try_into().unwrap(), cpu);
     let mut insert_count = HASH_WINDOW_SIZE; // size of pending insert command
     let mut target_pos = HASH_WINDOW_SIZE; // ptr in target
     let mut match_off: u32 = 0; // offset of current match
@@ -171,7 +171,7 @@ pub fn write_delta_to(
                 // re-seed hash
                 debug_assert!(target_pos >= HASH_WINDOW_SIZE);
                 let window = &target[target_pos - HASH_WINDOW_SIZE..target_pos];
-                hash = seed_hash_cpu(window, cpu);
+                hash = seed_hash_cpu(window.try_into().unwrap(), cpu);
             }
         }
 
