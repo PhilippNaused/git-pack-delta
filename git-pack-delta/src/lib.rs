@@ -25,6 +25,8 @@ mod hint;
 mod index;
 #[doc(hidden)]
 pub mod match_bytes;
+#[cfg(test)]
+mod meta;
 mod varint;
 
 const COPY_CMD_FLAG: u8 = 0x80;
@@ -134,45 +136,46 @@ pub fn patch_delta(base: &[u8], delta: &[u8]) -> Result<Vec<u8>, DiffDecodeError
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+fn create_modified(base: &[u8], difference: f64) -> Vec<u8> {
+    assert!(
+        (0.0..=1.0).contains(&difference),
+        "difference must be between 0 and 1"
+    );
     use rand::{RngExt, SeedableRng};
+    let mut r = rand::rngs::Xoshiro256PlusPlus::seed_from_u64(42);
+    let mut target = Vec::with_capacity(base.len());
+    let mut i = 0;
+    while i < base.len() {
+        let upper = (i + r.random_range(20..50)).min(base.len());
+        let chunk = &base[i..upper];
+        i = upper;
+        if !r.random_bool(difference) {
+            target.extend_from_slice(chunk);
+            continue;
+        }
 
-    const SAMPLE_DATA: &[u8] = include_bytes!("../tests/data/diff-delta.c");
-
-    fn create_modified(base: &[u8], difference: f64) -> Vec<u8> {
-        assert!(
-            (0.0..=1.0).contains(&difference),
-            "difference must be between 0 and 1"
-        );
-        let mut r = rand::rngs::Xoshiro256PlusPlus::seed_from_u64(42);
-        let mut target = Vec::with_capacity(base.len());
-        let mut i = 0;
-        while i < base.len() {
-            let upper = (i + r.random_range(20..50)).min(base.len());
-            let chunk = &base[i..upper];
-            i = upper;
-            if !r.random_bool(difference) {
-                target.extend_from_slice(chunk);
-                continue;
-            }
-
-            match r.random_range(0..3) {
-                0 => {}
-                edit => {
-                    let source = r.random_range(0..=base.len() - chunk.len());
-                    let replacement = &base[source..source + chunk.len()];
-                    target.extend_from_slice(replacement);
-                    if edit == 1 {
-                        target.extend_from_slice(chunk);
-                    } else if replacement == chunk {
-                        *target.last_mut().unwrap() ^= 1;
-                    }
+        match r.random_range(0..3) {
+            0 => {}
+            edit => {
+                let source = r.random_range(0..=base.len() - chunk.len());
+                let replacement = &base[source..source + chunk.len()];
+                target.extend_from_slice(replacement);
+                if edit == 1 {
+                    target.extend_from_slice(chunk);
+                } else if replacement == chunk {
+                    *target.last_mut().unwrap() ^= 1;
                 }
             }
         }
-        target
     }
+    target
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE_DATA: &[u8] = include_bytes!("../tests/data/diff-delta.c");
 
     #[test]
     fn example1() {
@@ -212,6 +215,10 @@ mod tests {
         // write!(file, "{}", String::from_utf8_lossy(&target)).unwrap();
 
         let index = create_delta_index_custom(base).unwrap();
+
+        let mut meta = crate::meta::MetaWriter::new();
+        encode::write_delta_to(base, &index, &target, usize::MAX, &mut meta).unwrap();
+
         let delta = write_delta_to_vec(base, &index, &target, usize::MAX).unwrap();
         let decoded = patch_delta(base, &delta).unwrap();
         assert_eq!(delta.len(), exp);
