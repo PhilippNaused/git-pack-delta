@@ -94,16 +94,13 @@ pub fn write_delta_to(
             // check if the new match could extend the current match
             let new_end = new_offset as usize + current_match_len as usize;
             let target_end = target_pos + current_match_len as usize;
-            if new_end >= base_len || target_end >= target_len {
-                cold_path();
-                // match would go out of bounds
+            if new_end >= base_len
+                || target_end >= target_len
+                || base[new_end] != target[target_end]
+            {
+                // match would go out of bounds OR mismatch at the next byte => not better match
                 continue;
             }
-            if base[new_end] != target[target_end] {
-                // mismatch at the next byte => not better match
-                continue;
-            }
-            cold_path();
             // count the length of the match (SIMD accelerated)
             let new_match_len = match_bytes::count_matches_cpu(
                 &base[new_offset as usize..],
