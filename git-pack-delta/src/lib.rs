@@ -46,6 +46,9 @@ pub fn write_delta_into(
     max_output_len: usize,
     vec: &mut Vec<u8>,
 ) -> Option<usize> {
+    if target.len() < hash::HASH_WINDOW_SIZE {
+        return None;
+    }
     const MAX_INITIAL_CAP: usize = 8192; // same as git
     let mut initial_cap = MAX_INITIAL_CAP.min(target.len() / 2);
     let max_op_size = 5 + 5 + 1 + hash::HASH_WINDOW_SIZE + 7;
@@ -104,12 +107,12 @@ pub fn create_delta_index(base: &[u8]) -> Option<DeltaIndex> {
 /// assert_eq!(delta.len(), 9);
 /// ```
 pub fn create_delta(base: &[u8], target: &[u8]) -> Option<Vec<u8>> {
-    if target.len() < 18 {
+    if target.len() < hash::HASH_WINDOW_SIZE {
         return None;
     }
     let index = create_delta_index(base)?;
-    let _max_size = target.len() - 1;
-    write_delta_to_vec(base, &index, target, usize::MAX)
+    let max_size = target.len() - 1;
+    write_delta_to_vec(base, &index, target, max_size)
 }
 
 /// Recreates the target from the `base` and encoded `delta`.
@@ -135,7 +138,7 @@ mod tests {
     use super::*;
     use rand::{RngExt, SeedableRng};
 
-    const SAMPLE_DATA: &str = include_str!("../tests/data/diff-delta.c");
+    const SAMPLE_DATA: &[u8] = include_bytes!("../tests/data/diff-delta.c");
 
     fn create_modified(base: &[u8], difference: f64) -> Vec<u8> {
         assert!(
@@ -202,7 +205,7 @@ mod tests {
     }
 
     fn test_round_trip(diff: f64, exp: usize) {
-        let base = SAMPLE_DATA.as_bytes();
+        let base = SAMPLE_DATA;
         let target = create_modified(base, diff);
         // use std::io::Write;
         // let mut file = std::fs::File::create("tests\\data\\diff-delta_mod.c").unwrap();
