@@ -77,7 +77,7 @@ pub fn write_delta_to(
     let mut pending_insert_len = HASH_WINDOW_SIZE; // size of pending insert command
     let mut target_pos = HASH_WINDOW_SIZE; // ptr in target
 
-    while target_pos < target.len() && writer.len() <= max_output_len {
+    while target_pos < target.len() {
         let mut current_match_offset: u32 = 0;
         let mut current_match_len: u32 = 0;
         debug_assert!(target_pos >= HASH_WINDOW_SIZE);
@@ -144,6 +144,11 @@ pub fn write_delta_to(
             current_match_len = current_match_len.min(MAX_COPY_LEN);
             writer.emit_copy(current_match_offset, current_match_len);
             target_pos += current_match_len as usize;
+
+            if writer.len() > max_output_len {
+                cold_path();
+                return None;
+            }
 
             // re-seed hash
             debug_assert!(target_pos >= HASH_WINDOW_SIZE);
