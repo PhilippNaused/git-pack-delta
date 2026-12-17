@@ -37,9 +37,16 @@ impl DeltaIndex {
     /// Iterates over all offsets in the index that matches a given hash value.
     pub(crate) fn iter_offsets(&self, hash: u32) -> impl Iterator<Item = u32> {
         let h_idx = (hash & self.hash_mask) as usize;
+        debug_assert!(h_idx + 1 < self.fan_out.len());
         let lo = self.fan_out[h_idx] as usize;
         let hi = self.fan_out[h_idx + 1] as usize;
         debug_assert!(lo <= hi);
+        debug_assert!(hi <= self.entries.len());
+        debug_assert!(
+            self.entries[lo..hi]
+                .iter()
+                .all(|e| (e.hash & self.hash_mask) == h_idx as u32)
+        );
         self.entries[lo..hi]
             .iter()
             .filter(move |i| unlikely(i.hash == hash))
