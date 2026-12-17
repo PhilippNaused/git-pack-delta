@@ -25,6 +25,13 @@ lto = "fat"
 opt-level = 3
 strip = true
 
+[profile.profiling]
+codegen-units = 1
+debug = true
+inherits = "release"
+lto = "fat"
+strip = false
+
 [workspace.lints.rust]
 ambiguous_negative_literals = "warn"
 missing_debug_implementations = "warn"
