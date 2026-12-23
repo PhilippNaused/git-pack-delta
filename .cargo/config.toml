@@ -4,6 +4,7 @@
 # target = "aarch64-pc-windows-msvc" # uncomment to test non-x86_64 targets
 # target = "aarch64-unknown-linux-gnu" # uncomment to test non-x86_64 targets
 # rustflags = ["-C", "force-frame-pointers=yes"] # enable frame pointers for better profiling and debugging
+# target = "wasm32-unknown-unknown" # uncomment to test WASM
 
 [target.aarch64-unknown-linux-gnu]
 linker = "aarch64-linux-gnu-gcc"

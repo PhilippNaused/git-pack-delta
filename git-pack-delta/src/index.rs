@@ -186,6 +186,7 @@ pub fn create_delta_index_custom(base: &[u8]) -> Option<DeltaIndex> {
     }
     // The delta format can't encode offsets into base buffer with more than 32 bits.
     const MAX_SIZE: usize = u32::MAX as usize;
+    #[allow(clippy::unnecessary_min_or_max)] // for 32-bit builds
     let upper_bound = base_len.min(MAX_SIZE);
     let entries_count = ((upper_bound - 1) / HASH_WINDOW_SIZE) as u32;
     if entries_count == 0 {
