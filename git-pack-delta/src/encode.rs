@@ -62,15 +62,13 @@ pub fn write_delta_to(
     max_output_len: usize,
     writer: &mut impl DeltaWriter,
 ) -> Option<()> {
-    let base_len = base.len();
-    let target_len = target.len();
-    if target_len < HASH_WINDOW_SIZE {
+    if target.len() < HASH_WINDOW_SIZE {
         cold_path();
         return None;
     }
     debug_assert_eq!(writer.len(), 0);
 
-    writer.emit_header(base_len, target_len);
+    writer.emit_header(base.len(), target.len());
 
     let initial_data = &target[..HASH_WINDOW_SIZE];
     let cpu = CpuFlags::default();
@@ -79,7 +77,7 @@ pub fn write_delta_to(
     let mut pending_insert_len = HASH_WINDOW_SIZE; // size of pending insert command
     let mut target_pos = HASH_WINDOW_SIZE; // ptr in target
 
-    while target_pos < target_len && writer.len() <= max_output_len {
+    while target_pos < target.len() {
         let mut current_match_offset: u32 = 0;
         let mut current_match_len: u32 = 0;
         debug_assert!(target_pos >= HASH_WINDOW_SIZE);
@@ -94,16 +92,13 @@ pub fn write_delta_to(
             // check if the new match could extend the current match
             let new_end = new_offset as usize + current_match_len as usize;
             let target_end = target_pos + current_match_len as usize;
-            if new_end >= base_len || target_end >= target_len {
-                cold_path();
-                // match would go out of bounds
+            if new_end >= base.len()
+                || target_end >= target.len()
+                || base[new_end] != target[target_end]
+            {
+                // match would go out of bounds OR mismatch at the next byte => not better match
                 continue;
             }
-            if base[new_end] != target[target_end] {
-                // mismatch at the next byte => not better match
-                continue;
-            }
-            cold_path();
             // count the length of the match (SIMD accelerated)
             let new_match_len = match_bytes::count_matches_cpu(
                 &base[new_offset as usize..],
@@ -121,12 +116,11 @@ pub fn write_delta_to(
             }
         }
 
-        if likely(current_match_len < 4) {
-            // bad match => use insert command instead
+        if likely(current_match_len == 0) {
+            // no match => use insert command instead
             pending_insert_len += 1;
             target_pos += 1;
         } else {
-            // good match
             // try to back-extend the match to include the pending insert bytes
             let extend = match_bytes::count_matches_rev(
                 &base[..current_match_offset as usize],
@@ -151,6 +145,11 @@ pub fn write_delta_to(
             writer.emit_copy(current_match_offset, current_match_len);
             target_pos += current_match_len as usize;
 
+            if writer.len() > max_output_len {
+                cold_path();
+                return None;
+            }
+
             // re-seed hash
             debug_assert!(target_pos >= HASH_WINDOW_SIZE);
             let window = &target[target_pos - HASH_WINDOW_SIZE..target_pos];
@@ -159,7 +158,7 @@ pub fn write_delta_to(
     }
     if pending_insert_len > 0 {
         // flush remaining insert commands
-        writer.emit_literals(&target[target_len - pending_insert_len..target_len]);
+        writer.emit_literals(&target[target.len() - pending_insert_len..target.len()]);
     }
     if writer.len() > max_output_len {
         cold_path();

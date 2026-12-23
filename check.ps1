@@ -35,4 +35,8 @@ Describe 'cargo' {
       cargo hack --feature-powerset test --profile $profile --quiet | Out-Default
     }
   }
+
+  It 'doc' {
+    cargo hack --feature-powerset doc --no-deps -p git-pack-delta | Out-Default
+  }
 }
