@@ -9,21 +9,19 @@ use core::arch::x86_64::*;
 
 use crate::CpuFlags;
 
-// TODO: try returning u32 on all paths
-
 /// Counts the number of matching bytes from the start of two slices.
 /// ```
 /// let i = git_pack_delta::match_bytes::count_matches(b"Hello, World!", b"Hello, world!");
 /// assert_eq!(i, 7);
 /// ```
-#[inline(always)]
-pub fn count_matches(a: &[u8], b: &[u8]) -> usize {
+#[inline]
+pub fn count_matches(a: &[u8], b: &[u8]) -> u32 {
     count_matches_cpu(a, b, CpuFlags::default())
 }
 
 #[inline(always)]
 #[allow(unused_variables)]
-pub(crate) fn count_matches_cpu(a: &[u8], b: &[u8], cpu: CpuFlags) -> usize {
+pub(crate) fn count_matches_cpu(a: &[u8], b: &[u8], cpu: CpuFlags) -> u32 {
     cfg_select! {
         // target_feature = "neon" => unsafe { count_matches_neon(a, b) },
         target_feature = "avx512bw" => unsafe { count_matches_avx512bw(a, b) },
@@ -35,7 +33,8 @@ pub(crate) fn count_matches_cpu(a: &[u8], b: &[u8], cpu: CpuFlags) -> usize {
 
 #[inline]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-fn count_matches_x86(a: &[u8], b: &[u8], cpu: CpuFlags) -> usize {
+#[allow(unused)]
+fn count_matches_x86(a: &[u8], b: &[u8], cpu: CpuFlags) -> u32 {
     if cpu.has_avx512bw() {
         unsafe { count_matches_avx512bw(a, b) }
     } else if cpu.has_avx2() {
@@ -50,7 +49,7 @@ fn count_matches_x86(a: &[u8], b: &[u8], cpu: CpuFlags) -> usize {
 #[inline]
 #[cfg(target_arch = "aarch64")]
 // #[cfg(not(target_feature = "neon"))]
-fn count_matches_aarch64(a: &[u8], b: &[u8], cpu: CpuFlags) -> usize {
+fn count_matches_aarch64(a: &[u8], b: &[u8], cpu: CpuFlags) -> u32 {
     if cpu.has_neon() {
         unsafe { count_matches_neon(a, b) }
     } else {
@@ -59,27 +58,87 @@ fn count_matches_aarch64(a: &[u8], b: &[u8], cpu: CpuFlags) -> usize {
 }
 
 /// Fallback implementation for when the remaining bytes do not fit into a full word.
-#[inline]
-fn count_matches_u8(a: &[u8], b: &[u8]) -> usize {
-    a.iter().zip(b).take_while(|(x, y)| **x == **y).count()
+fn count_matches_u8(a: &[u8], b: &[u8]) -> u32 {
+    a.iter().zip(b).take_while(|(x, y)| **x == **y).count() as u32
 }
 
 #[inline]
-pub fn count_matches_rev(a: &[u8], b: &[u8], n: usize) -> usize {
+pub fn count_matches_rev(a: &[u8], b: &[u8]) -> u32 {
+    cfg_select! {
+        target_pointer_width = "64" => count_matches_rev_u128(a, b),
+        _ => count_matches_rev_usize(a, b),
+    }
+}
+
+fn count_matches_rev_scalar(a: &[u8], b: &[u8]) -> u32 {
     a.iter()
         .rev()
         .zip(b.iter().rev())
-        .take(n)
         .take_while(|(x, y)| **x == **y)
-        .count()
+        .count() as u32
+}
+
+#[allow(unused)]
+fn count_matches_rev_usize(a: &[u8], b: &[u8]) -> u32 {
+    let len = a.len().min(b.len());
+    let a = &a[a.len() - len..];
+    let b = &b[b.len() - len..];
+    debug_assert_eq!(a.len(), b.len());
+    debug_assert_eq!(a.len(), len);
+    let mut i: usize = 0;
+    const SIZE: usize = core::mem::size_of::<usize>();
+    while i + SIZE <= len {
+        let offset = len - i - SIZE;
+        unsafe {
+            let a = usize::from_ne_bytes(a[offset..offset + SIZE].try_into().unwrap_unchecked());
+            let b = usize::from_ne_bytes(b[offset..offset + SIZE].try_into().unwrap_unchecked());
+            let c = a ^ b;
+            if c != 0 {
+                let z = cfg_select! {
+                    target_endian = "little" => c.leading_zeros(),
+                    _ => c.trailing_zeros(),
+                };
+                return i as u32 + (z / 8);
+            }
+        }
+        i += SIZE;
+    }
+    i as u32 + count_matches_rev_scalar(&a[..len - i], &b[..len - i])
+}
+
+#[cfg(target_pointer_width = "64")]
+fn count_matches_rev_u128(a: &[u8], b: &[u8]) -> u32 {
+    let len = a.len().min(b.len());
+    let a = &a[a.len() - len..];
+    let b = &b[b.len() - len..];
+    debug_assert_eq!(a.len(), b.len());
+    debug_assert_eq!(a.len(), len);
+    let mut i = 0;
+    const SIZE: usize = core::mem::size_of::<u128>();
+    while i + SIZE <= len {
+        let offset = len - i - SIZE;
+        unsafe {
+            let a = u128::from_ne_bytes(a[offset..offset + SIZE].try_into().unwrap_unchecked());
+            let b = u128::from_ne_bytes(b[offset..offset + SIZE].try_into().unwrap_unchecked());
+            let c = a ^ b;
+            if c != 0 {
+                let z = cfg_select! {
+                    target_endian = "little" => c.leading_zeros(),
+                    _ => c.trailing_zeros(),
+                };
+                return i as u32 + (z / 8);
+            }
+        }
+        i += SIZE;
+    }
+    i as u32 + count_matches_rev_scalar(&a[..len - i], &b[..len - i])
 }
 
 trait NumWord: Sized {
     const SIZE: usize = core::mem::size_of::<Self>();
     // both methods must be "unsafe" to use #[target_feature]
     unsafe fn from_ne_slice(bytes: &[u8]) -> Self;
-    unsafe fn count_matches(a: Self, b: Self) -> Option<usize>;
-    // TODO: implement reverse match for usize
+    unsafe fn count_matches(a: Self, b: Self) -> Option<u32>;
 }
 
 impl NumWord for u128 {
@@ -91,14 +150,14 @@ impl NumWord for u128 {
         Self::from_ne_bytes(array)
     }
     #[inline]
-    unsafe fn count_matches(a: Self, b: Self) -> Option<usize> {
+    unsafe fn count_matches(a: Self, b: Self) -> Option<u32> {
         let c = a ^ b;
         if c != 0 {
             let z = cfg_select! {
                 target_endian = "little" => c.trailing_zeros(),
                 _ => c.leading_zeros(),
             };
-            Some({ z / 8 } as usize)
+            Some(z / 8)
         } else {
             None
         }
@@ -122,11 +181,11 @@ impl NumWord for __m128i {
     }
     #[inline]
     #[target_feature(enable = "sse2")]
-    unsafe fn count_matches(a: Self, b: Self) -> Option<usize> {
+    unsafe fn count_matches(a: Self, b: Self) -> Option<u32> {
         let c = _mm_cmpeq_epi8(a, b);
         let c = _mm_movemask_epi8(c);
         if c != 0xffff {
-            return Some(c.trailing_ones() as usize);
+            return Some(c.trailing_ones());
         }
         None
     }
@@ -142,12 +201,12 @@ impl NumWord for __m256i {
     }
     #[inline]
     #[target_feature(enable = "avx2")]
-    unsafe fn count_matches(a: Self, b: Self) -> Option<usize> {
+    unsafe fn count_matches(a: Self, b: Self) -> Option<u32> {
         #[cfg(all(target_feature = "avx512bw", target_feature = "avx512vl"))]
         unsafe {
             let c = _mm256_cmpneq_epu8_mask(a, b);
             if c != 0 {
-                return Some(c.trailing_zeros() as usize);
+                return Some(c.trailing_zeros());
             }
         }
         #[cfg(not(all(target_feature = "avx512bw", target_feature = "avx512vl")))]
@@ -155,7 +214,7 @@ impl NumWord for __m256i {
             let c = _mm256_cmpeq_epi8(a, b);
             let c = _mm256_movemask_epi8(c);
             if c != -1 {
-                return Some(c.trailing_ones() as usize);
+                return Some(c.trailing_ones());
             }
         }
         None
@@ -179,10 +238,10 @@ impl NumWord for __m512i {
     }
     #[inline]
     #[target_feature(enable = "avx512bw")]
-    unsafe fn count_matches(a: Self, b: Self) -> Option<usize> {
+    unsafe fn count_matches(a: Self, b: Self) -> Option<u32> {
         let c = _mm512_cmpneq_epu8_mask(a, b);
         if c != 0 {
-            return Some(c.trailing_zeros() as usize);
+            return Some(c.trailing_zeros());
         }
         None
     }
@@ -200,23 +259,22 @@ impl NumWord for aarch64::uint8x16_t {
         debug_assert!(bytes.len() >= Self::SIZE);
         unsafe { aarch64::vld1q_u8(bytes.as_ptr().cast()) }
     }
-    #[inline]
     #[target_feature(enable = "neon")]
-    unsafe fn count_matches(a: Self, b: Self) -> Option<usize> {
+    unsafe fn count_matches(a: Self, b: Self) -> Option<u32> {
         let c = aarch64::vceqq_u8(a, b);
         let indices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
         let indices = unsafe { aarch64::vld1q_u8(indices.as_ptr()) };
         let mismatches = aarch64::vbslq_u8(c, aarch64::vdupq_n_u8(u8::MAX), indices);
         let first = aarch64::vminvq_u8(mismatches);
         if first != u8::MAX {
-            return Some(first as usize);
+            return Some(first as u32);
         }
         None
     }
 }
 
 #[allow(unused)]
-pub fn count_matches_u128(a: &[u8], b: &[u8]) -> usize {
+fn count_matches_u128(a: &[u8], b: &[u8]) -> u32 {
     count_matches_word::<u128>(a, b)
 }
 
@@ -225,7 +283,7 @@ pub fn count_matches_u128(a: &[u8], b: &[u8]) -> usize {
 #[allow(unused)]
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
-pub fn count_matches_neon(a: &[u8], b: &[u8]) -> usize {
+fn count_matches_neon(a: &[u8], b: &[u8]) -> u32 {
     count_matches_word::<aarch64::uint8x16_t>(a, b)
 }
 
@@ -234,7 +292,7 @@ pub fn count_matches_neon(a: &[u8], b: &[u8]) -> usize {
 #[allow(unused)]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "sse2")]
-pub unsafe fn count_matches_sse2(a: &[u8], b: &[u8]) -> usize {
+unsafe fn count_matches_sse2(a: &[u8], b: &[u8]) -> u32 {
     count_matches_word::<__m128i>(a, b)
 }
 
@@ -243,7 +301,7 @@ pub unsafe fn count_matches_sse2(a: &[u8], b: &[u8]) -> usize {
 #[allow(unused)]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
-pub unsafe fn count_matches_avx2(a: &[u8], b: &[u8]) -> usize {
+unsafe fn count_matches_avx2(a: &[u8], b: &[u8]) -> u32 {
     count_matches_word::<__m256i>(a, b)
 }
 
@@ -252,12 +310,11 @@ pub unsafe fn count_matches_avx2(a: &[u8], b: &[u8]) -> usize {
 #[allow(unused)]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx512bw")]
-pub unsafe fn count_matches_avx512bw(a: &[u8], b: &[u8]) -> usize {
+unsafe fn count_matches_avx512bw(a: &[u8], b: &[u8]) -> u32 {
     count_matches_word::<__m512i>(a, b)
 }
 
-#[inline(always)]
-fn count_matches_word<T: NumWord>(a: &[u8], b: &[u8]) -> usize {
+fn count_matches_word<T: NumWord>(a: &[u8], b: &[u8]) -> u32 {
     let max = a.len().min(b.len());
     let mut a = &a[..max];
     let mut b = &b[..max];
@@ -272,7 +329,7 @@ fn count_matches_word<T: NumWord>(a: &[u8], b: &[u8]) -> usize {
         }
         a = &a[T::SIZE..];
         b = &b[T::SIZE..];
-        i += T::SIZE;
+        i += T::SIZE as u32;
     }
     i + count_matches_u8(a, b)
 }
@@ -328,7 +385,7 @@ mod tests {
         test_count_matches(count_matches_avx512bw);
     }
 
-    fn test_count_matches(count: unsafe fn(&[u8], &[u8]) -> usize) {
+    fn test_count_matches(count: unsafe fn(&[u8], &[u8]) -> u32) {
         unsafe {
             assert_eq!(count(b"hello", b"hello"), 5);
             assert_eq!(count(b"hello", b"world"), 0);
@@ -341,15 +398,16 @@ mod tests {
             let buf = [0u8; 50];
             let mut buf2 = buf;
             let a = &buf[1..size + 1];
-            assert_eq!(unsafe { count(a, &buf2[1..size + 1]) }, size);
-            assert_eq!(unsafe { count(a, &buf2[1..size + 2]) }, size);
-            assert_eq!(unsafe { count(&buf2[1..size + 2], a) }, size);
+            let s = size as u32;
+            assert_eq!(unsafe { count(a, &buf2[1..size + 1]) }, s);
+            assert_eq!(unsafe { count(a, &buf2[1..size + 2]) }, s);
+            assert_eq!(unsafe { count(&buf2[1..size + 2], a) }, s);
             for i in 0..size {
                 buf2[i + 1] = 1;
-                assert_eq!(unsafe { count(a, &buf2[1..size + 1]) }, i);
+                assert_eq!(unsafe { count(a, &buf2[1..size + 1]) }, i as u32);
                 if i + 1 < size {
                     buf2[size] = 1;
-                    assert_eq!(unsafe { count(a, &buf2[1..size + 1]) }, i);
+                    assert_eq!(unsafe { count(a, &buf2[1..size + 1]) }, i as u32);
                     buf2[size] = 0;
                 }
                 buf2[i + 1] = 0;
@@ -363,23 +421,35 @@ mod tests {
             let mut buf2 = buf.clone();
             let ixd = rand::random_range(0..buf2.len());
             buf2[ixd] ^= 0xFF; // modify one byte
-            let match_len = unsafe { count(&buf, &buf2) };
+            let match_len = unsafe { count(&buf, &buf2) } as usize;
             assert_eq!(match_len, ixd);
         }
     }
 
     #[test]
-    fn test_count_matches_rev() {
-        assert_eq!(count_matches_rev(b"hello", b"hello", 10), 5);
-        assert_eq!(count_matches_rev(b"hello", b"world", 10), 0);
-        assert_eq!(count_matches_rev(b"hello", b"jello", 10), 4);
-        assert_eq!(count_matches_rev(b"hello", b"jello", 2), 2);
-        assert_eq!(count_matches_rev(b"world!", b"hello, world!", 7), 6);
-        assert_eq!(count_matches_rev(b"world!", b"hello, world!", 4), 4);
-        assert_eq!(count_matches_rev(b"hello, world!", b"world!", 7), 6);
-        assert_eq!(count_matches_rev(b"hello, world!", b"world!", 4), 4);
-        assert_eq!(count_matches_rev(b"", b"hello", 10), 0);
-        assert_eq!(count_matches_rev(b"hello", b"", 10), 0);
+    fn test_count_matches_rev_scalar() {
+        test_count_matches_rev(count_matches_rev_scalar);
+    }
+
+    #[test]
+    fn test_count_matches_rev_usize() {
+        test_count_matches_rev(count_matches_rev_usize);
+    }
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn test_count_matches_rev_u128() {
+        test_count_matches_rev(count_matches_rev_u128);
+    }
+
+    fn test_count_matches_rev(counter: fn(&[u8], &[u8]) -> u32) {
+        assert_eq!(counter(b"hello", b"hello"), 5);
+        assert_eq!(counter(b"hello", b"world"), 0);
+        assert_eq!(counter(b"hello", b"jello"), 4);
+        assert_eq!(counter(b"world!", b"hello, world!"), 6);
+        assert_eq!(counter(b"hello, world!", b"world!"), 6);
+        assert_eq!(counter(b"", b"hello"), 0);
+        assert_eq!(counter(b"hello", b""), 0);
 
         for _ in 0..1000 {
             let size = rand::random_range(1..=1024);
@@ -388,7 +458,7 @@ mod tests {
             let mut buf2 = buf.clone();
             let ixd = rand::random_range(0..buf2.len());
             buf2[ixd] ^= 0xFF; // modify one byte
-            let match_len = count_matches_rev(&buf, &buf2, size);
+            let match_len = counter(&buf, &buf2) as usize;
             assert_eq!(match_len, size - ixd - 1);
         }
     }

@@ -4,30 +4,34 @@ use crate::cpu::CpuFlags;
 use crate::hash::HASH_WINDOW_SIZE;
 use crate::hash::roll_hash;
 use crate::hash::seed_hash_cpu;
+use crate::hint::*;
 use crate::index::DeltaIndex;
 use crate::match_bytes;
 use crate::varint;
 use crate::{COPY_CMD_FLAG, ZERO_COPY_LEN};
-use core::cmp;
-use core::hint::cold_path;
 
 /// Maximum length of an insert instruction
-const MAX_INSERT_LEN: usize = 127;
+pub const MAX_INSERT_LEN: usize = 127;
 /// Maximum length of a copy instruction
-const MAX_COPY_LEN: u32 = (1 << (3 * 8)) - 1; // 64 KiB -1
+pub const MAX_COPY_LEN: u32 = (1 << (3 * 8)) - 1; // 16 MiB -1
+const GOOD_MATCH_LENGTH: u32 = 4096; // good enough
 
 /// A writer for delta instructions
 pub trait DeltaWriter {
-    /// Emits a length prefix for either the base or target.
-    fn emit_varint(&mut self, value: usize, base: bool);
-    /// Emits a literal insert instruction with the given data.
+    /// Emits a length prefixes for the base and target.
+    fn emit_header(&mut self, base_len: usize, target_len: usize);
+    /// Emits a single insert instruction with the given data.
     fn emit_literal(&mut self, data: &[u8]);
     /// Emits a copy instruction with the given offset and length.
     fn emit_copy(&mut self, offset: u32, length: u32);
     /// Returns the total length of the emitted delta instructions.
     fn len(&self) -> usize;
-    fn is_empty(&self) -> bool {
-        self.len() == 0
+    /// Emits insert instructions with the given data.
+    /// This will automatically split the data into chunks of at most [`MAX_INSERT_LEN`].
+    fn emit_literals(&mut self, data: &[u8]) {
+        for chunk in data.chunks(MAX_INSERT_LEN) {
+            self.emit_literal(chunk);
+        }
     }
 }
 
@@ -51,7 +55,6 @@ pub fn get_delta_len(
 /// Requires a reusable `index` over the `base`.
 /// Returns [`None`] if the output would be larger than `max_output_len`.
 /// Assumes that `writer` is empty.
-#[expect(clippy::too_many_lines)] // TODO: fix
 pub fn write_delta_to(
     base: &[u8],
     index: &DeltaIndex,
@@ -59,132 +62,108 @@ pub fn write_delta_to(
     max_output_len: usize,
     writer: &mut impl DeltaWriter,
 ) -> Option<()> {
-    let base_len = base.len();
-    let target_len = target.len();
-    if target_len == 0 {
+    if target.len() < HASH_WINDOW_SIZE {
         cold_path();
         return None;
     }
     debug_assert_eq!(writer.len(), 0);
 
-    writer.emit_varint(base_len, true);
-    writer.emit_varint(target_len, false);
+    writer.emit_header(base.len(), target.len());
 
-    let initial_size = cmp::min(HASH_WINDOW_SIZE, target_len);
-    let initial_data = &target[..initial_size];
+    let initial_data = &target[..HASH_WINDOW_SIZE];
     let cpu = CpuFlags::default();
     // initialize the rolling hash:
-    let mut hash = seed_hash_cpu(initial_data, cpu);
-    let mut insert_count = initial_size; // size of pending insert command
-    let mut target_pos = initial_size; // ptr in target
-    let mut match_off: u32 = 0; // offset of current match
-    let mut match_len: u32 = 0; // length of current match
+    let mut hash = seed_hash_cpu(initial_data.try_into().unwrap(), cpu);
+    let mut pending_insert_len = HASH_WINDOW_SIZE; // size of pending insert command
+    let mut target_pos = HASH_WINDOW_SIZE; // ptr in target
 
-    const GOOD_MATCH_LENGTH: u32 = 4096; // good enough
-
-    while target_pos < target_len {
+    while target_pos < target.len() {
+        let mut current_match_offset: u32 = 0;
+        let mut current_match_len: u32 = 0;
         debug_assert!(target_pos >= HASH_WINDOW_SIZE);
-        if match_len < GOOD_MATCH_LENGTH {
-            // update rolling hash
-            hash = roll_hash(
-                hash,
-                target[target_pos - HASH_WINDOW_SIZE],
-                target[target_pos],
+        // update rolling hash
+        hash = roll_hash(
+            hash,
+            target[target_pos - HASH_WINDOW_SIZE],
+            target[target_pos],
+        );
+        // find matches
+        for new_offset in index.iter_offsets(hash) {
+            // check if the new match could extend the current match
+            let new_end = new_offset as usize + current_match_len as usize;
+            let target_end = target_pos + current_match_len as usize;
+            if new_end >= base.len()
+                || target_end >= target.len()
+                || base[new_end] != target[target_end]
+            {
+                // match would go out of bounds OR mismatch at the next byte => not better match
+                continue;
+            }
+            // count the length of the match (SIMD accelerated)
+            let new_match_len = match_bytes::count_matches_cpu(
+                &base[new_offset as usize..],
+                &target[target_pos..],
+                cpu,
             );
-            // find match
-            for ref_start in index.iter_offsets(hash) {
-                let new_len = match_bytes::count_matches_cpu(
-                    &base[ref_start as usize..],
-                    &target[target_pos..],
-                    cpu,
-                ) as u32;
-                if new_len > match_len {
-                    // found a better match
-                    match_off = ref_start;
-                    match_len = new_len;
-                    if match_len >= GOOD_MATCH_LENGTH {
-                        break; // good enough
-                    }
+            if likely(new_match_len > current_match_len) {
+                // found a better match
+                current_match_offset = new_offset;
+                current_match_len = new_match_len;
+                if current_match_len >= GOOD_MATCH_LENGTH {
+                    cold_path();
+                    break; // good enough, stop searching for matches
                 }
             }
         }
 
-        if match_len < 4 {
-            // bad match => use insert command instead
-            insert_count += 1;
+        if likely(current_match_len == 0) {
+            // no match => use insert command instead
+            pending_insert_len += 1;
             target_pos += 1;
-            debug_assert!(insert_count <= MAX_INSERT_LEN);
-            if insert_count == MAX_INSERT_LEN {
-                // flush insert command when it reaches max length
-                writer.emit_literal(&target[target_pos - insert_count..target_pos]);
-                insert_count = 0;
-            }
-            match_len = 0; // reset match size for next iteration
         } else {
-            // good match
             // try to back-extend the match to include the pending insert bytes
             let extend = match_bytes::count_matches_rev(
-                &base[..match_off as usize],
-                &target[..target_pos],
-                insert_count,
-            );
+                &base[..current_match_offset as usize],
+                &target[target_pos - pending_insert_len..target_pos],
+            ) as usize;
+            debug_assert!(extend <= pending_insert_len);
             // dbg!(extend);
 
-            if extend > 0 {
-                match_off -= extend as u32;
-                match_len += extend as u32;
-                insert_count -= extend;
+            if likely(extend > 0) {
+                current_match_offset -= extend as u32;
+                current_match_len += extend as u32;
+                pending_insert_len -= extend;
                 target_pos -= extend;
-
-                if insert_count > 0 {
-                    // flush remaining insert command
-                    writer.emit_literal(&target[target_pos - insert_count..target_pos]);
-                    insert_count = 0;
-                }
+            }
+            if unlikely(pending_insert_len > 0) {
+                // flush remaining insert commands
+                writer.emit_literals(&target[target_pos - pending_insert_len..target_pos]);
+                pending_insert_len = 0;
             }
 
-            // git still uses the v2 format where copy instructions are limited to 64KiB (ZERO_COPY_LEN).
-            // but we use v3, so a copy can be up to 16MiB (MAX_COPY_LEN)
-            let copy_length = cmp::min(match_len, MAX_COPY_LEN);
+            current_match_len = current_match_len.min(MAX_COPY_LEN);
+            writer.emit_copy(current_match_offset, current_match_len);
+            target_pos += current_match_len as usize;
 
-            writer.emit_copy(match_off, copy_length);
-            target_pos += copy_length as usize;
-            match_off = match_off.saturating_add(copy_length);
-            match_len -= copy_length;
-            if match_off == u32::MAX {
+            if writer.len() > max_output_len {
                 cold_path();
-                match_len = 0;
+                return None;
             }
-            if match_len < GOOD_MATCH_LENGTH {
-                // re-seed hash
-                debug_assert!(target_pos >= HASH_WINDOW_SIZE);
-                let window = &target[target_pos - HASH_WINDOW_SIZE..target_pos];
-                hash = seed_hash_cpu(window, cpu);
-            }
-        }
 
-        if writer.len() > max_output_len {
-            cold_path();
-            return None;
+            // re-seed hash
+            debug_assert!(target_pos >= HASH_WINDOW_SIZE);
+            let window = &target[target_pos - HASH_WINDOW_SIZE..target_pos];
+            hash = seed_hash_cpu(window.try_into().unwrap(), cpu);
         }
     }
-
-    debug_assert!(insert_count <= MAX_INSERT_LEN);
-    if insert_count > 0 {
-        // flush remaining insert instruction
-        if writer.len() + insert_count + 1 > max_output_len {
-            cold_path();
-            return None;
-        }
-        writer.emit_literal(&target[target_len - insert_count..target_len]);
-    } else {
-        if writer.len() > max_output_len {
-            cold_path();
-            return None;
-        }
+    if pending_insert_len > 0 {
+        // flush remaining insert commands
+        writer.emit_literals(&target[target.len() - pending_insert_len..target.len()]);
     }
-
-    debug_assert!(writer.len() <= max_output_len);
+    if writer.len() > max_output_len {
+        cold_path();
+        return None;
+    }
     Some(())
 }
 
@@ -192,8 +171,8 @@ impl DeltaWriter for Vec<u8> {
     #[inline]
     fn emit_literal(&mut self, data: &[u8]) {
         let len = data.len();
-        assert!(len > 0);
-        assert!(len <= MAX_INSERT_LEN);
+        debug_assert!(len > 0);
+        debug_assert!(len <= MAX_INSERT_LEN);
         self.push(len as u8);
         self.extend_from_slice(data);
     }
@@ -234,18 +213,19 @@ impl DeltaWriter for Vec<u8> {
     fn len(&self) -> usize {
         self.len()
     }
-    #[inline]
-    fn emit_varint(&mut self, value: usize, _base: bool) {
-        varint::encode_varint(value as u64, self);
+    fn emit_header(&mut self, base_len: usize, target_len: usize) {
+        varint::encode_varint(base_len as u64, self);
+        varint::encode_varint(target_len as u64, self);
     }
 }
 
 #[derive(Debug, Default)]
-struct LengthWriter(usize);
+pub(crate) struct LengthWriter(usize);
 
 impl DeltaWriter for LengthWriter {
-    fn emit_varint(&mut self, value: usize, _base: bool) {
-        self.0 += varint::get_varint_len(value as u64) as usize;
+    fn emit_header(&mut self, base_len: usize, target_len: usize) {
+        self.0 += varint::get_varint_len(base_len as u64) as usize;
+        self.0 += varint::get_varint_len(target_len as u64) as usize;
     }
     #[inline]
     fn emit_literal(&mut self, data: &[u8]) {

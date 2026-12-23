@@ -24,32 +24,31 @@ const POWERS: [u32; SIZE] = {
 };
 
 #[inline(always)]
-pub fn seed_hash(data: &[u8]) -> u32 {
+pub fn seed_hash(data: &[u8; SIZE]) -> u32 {
     seed_hash_cpu(data, CpuFlags::default())
 }
 
 #[inline(always)]
 #[allow(unused_variables)]
-pub(crate) fn seed_hash_cpu(data: &[u8], cpu: CpuFlags) -> u32 {
-    let array: &[u8; SIZE] = data.try_into().expect("slice with incorrect length");
+pub(crate) fn seed_hash_cpu(data: &[u8; SIZE], cpu: CpuFlags) -> u32 {
     cfg_select! {
-        all(target_feature = "avx512f", target_feature = "avx512dq") => unsafe { seed_avx512(array) },
-        any(target_arch = "x86", target_arch = "x86_64") => seed_hash_x86(array, cpu),
+        all(target_feature = "avx512f", target_feature = "avx512dq") => unsafe { seed_avx512(data) },
+        any(target_arch = "x86", target_arch = "x86_64") => seed_hash_x86(data, cpu),
         // TODO: add aarch64 optimized version
-        _ => seed_scalar(array),
+        _ => seed_scalar(data),
     }
 }
 
 #[inline]
+#[allow(unused)]
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-fn seed_hash_x86(data: &[u8], cpu: CpuFlags) -> u32 {
-    let array: &[u8; SIZE] = data.try_into().expect("slice with incorrect length");
+fn seed_hash_x86(data: &[u8; SIZE], cpu: CpuFlags) -> u32 {
     if cpu.has_avx512bw() && cpu.has_avx512dq() {
-        unsafe { seed_avx512(array) }
+        unsafe { seed_avx512(data) }
     } else if cpu.has_avx2() {
-        unsafe { seed_avx2(array) }
+        unsafe { seed_avx2(data) }
     } else {
-        seed_scalar(array)
+        seed_scalar(data)
     }
 }
 
@@ -84,6 +83,7 @@ unsafe fn seed_avx512(array: &[u8; SIZE]) -> u32 {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 #[inline]
+#[allow(unused)]
 unsafe fn seed_avx2(array: &[u8; SIZE]) -> u32 {
     #[cfg(target_arch = "x86")]
     use core::arch::x86::*;
@@ -177,18 +177,6 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "slice with incorrect length")]
-    fn seed_rejects_short_slice() {
-        seed_hash(&[0; SIZE - 1]);
-    }
-
-    #[test]
-    #[should_panic(expected = "slice with incorrect length")]
-    fn seed_rejects_long_slice() {
-        seed_hash(&[0; SIZE + 1]);
-    }
-
-    #[test]
     fn verify_hash_collisions() {
         let data = SAMPLE_DATA;
         let size = HASH_WINDOW_SIZE;
@@ -198,7 +186,7 @@ mod tests {
         let mask = crate::index::get_bucket_count((data.len() / size) as u32) - 1;
         for i in 0..data.len() - size + 1 {
             let window = &data[i..i + size];
-            let hash = seed_hash(window);
+            let hash = seed_hash(window.try_into().unwrap());
             let hash2 = hash & mask;
             if let Some(v) = hashes.get_mut(&hash) {
                 for &prev_index in v.iter() {
@@ -230,14 +218,14 @@ mod tests {
     fn verify_rolling() {
         let size = HASH_WINDOW_SIZE;
         let data = SAMPLE_DATA;
-        let mut rolling = seed_hash(&data[..size]);
+        let mut rolling = seed_hash(&data[..size].try_into().unwrap());
         let mut i = size;
         while i < data.len() - 1 {
             let old = data[i - size];
             let new = data[i];
             let window = &data[i - size + 1..i + 1];
             rolling = roll_hash(rolling, old, new);
-            let compare = seed_hash(window);
+            let compare = seed_hash(window.try_into().unwrap());
 
             assert_eq!(rolling, compare);
             assert_ne!(rolling, INVALID_HASH);

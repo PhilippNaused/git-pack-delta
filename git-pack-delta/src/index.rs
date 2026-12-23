@@ -4,10 +4,10 @@ use crate::CpuFlags;
 use crate::hash::HASH_WINDOW_SIZE;
 use crate::hash::INVALID_HASH;
 use crate::hash::seed_hash_cpu;
-use core::hint::cold_path;
+use crate::hint::*;
 
 /// maximum hash entry list for the same hash bucket
-const HASH_LIMIT: usize = 64;
+const HASH_LIMIT: usize = 32;
 
 /// Entry in the rabin hash table
 #[derive(Debug)]
@@ -37,12 +37,19 @@ impl DeltaIndex {
     /// Iterates over all offsets in the index that matches a given hash value.
     pub(crate) fn iter_offsets(&self, hash: u32) -> impl Iterator<Item = u32> {
         let h_idx = (hash & self.hash_mask) as usize;
+        debug_assert!(h_idx + 1 < self.fan_out.len());
         let lo = self.fan_out[h_idx] as usize;
         let hi = self.fan_out[h_idx + 1] as usize;
         debug_assert!(lo <= hi);
+        debug_assert!(hi <= self.entries.len());
+        debug_assert!(
+            self.entries[lo..hi]
+                .iter()
+                .all(|e| (e.hash & self.hash_mask) == h_idx as u32)
+        );
         self.entries[lo..hi]
             .iter()
-            .filter(move |i| i.hash == hash)
+            .filter(move |i| unlikely(i.hash == hash))
             .map(|i| i.offset)
     }
 
@@ -79,7 +86,7 @@ impl IndexBuilder {
         let bucket = (hash & (self.n_buckets - 1) as u32) as usize;
         debug_assert!(!self.list.spare_capacity_mut().is_empty());
         self.list.push(hash);
-        if hash != INVALID_HASH {
+        if likely(hash != INVALID_HASH) {
             self.total += 1;
             self.counts[bucket + 1] += 1;
         }
@@ -105,8 +112,12 @@ impl IndexBuilder {
         debug_assert!(count > HASH_LIMIT as u32);
         let mask = (self.n_buckets - 1) as u32;
         let mut acc: i32 = 0;
+        let mut removed = 0; // only used for assertions
         for i in 0..self.list.len() {
             let entry = &mut self.list[i];
+            if *entry == INVALID_HASH {
+                continue;
+            }
             let entry_bucket = (*entry & mask) as usize;
             if entry_bucket != b {
                 continue;
@@ -114,11 +125,13 @@ impl IndexBuilder {
             acc += count as i32 - HASH_LIMIT as i32;
             if acc > HASH_LIMIT as i32 {
                 *entry = INVALID_HASH;
+                removed += 1;
                 self.total -= 1;
                 acc -= count as i32;
             }
         }
         debug_assert_eq!(acc, 0);
+        debug_assert_eq!(count - removed, HASH_LIMIT as u32);
         self.counts[b + 1] = HASH_LIMIT as u32;
     }
 
@@ -240,8 +253,8 @@ mod tests {
 
     #[test]
     fn index_builder_culls_overfull_bucket_evenly() {
-        let mut builder = IndexBuilder::new(128, 16);
-        for _ in 0..128 {
+        let mut builder = IndexBuilder::new(HASH_LIMIT * 2, 16);
+        for _ in 0..(HASH_LIMIT * 2) {
             builder.push(1);
         }
 
@@ -263,6 +276,19 @@ mod tests {
         let index = builder.build();
 
         assert_eq!(index.iter_offsets(1).count(), HASH_LIMIT);
+    }
+
+    #[test]
+    fn cull_invalid_hashes() {
+        let mut builder = IndexBuilder::new(HASH_LIMIT + 2, 16);
+        for _ in 0..HASH_LIMIT + 1 {
+            builder.push(15); // same low bits as INVALID_HASH => same bucket
+        }
+        builder.push(INVALID_HASH);
+
+        let index = builder.build();
+
+        assert_eq!(index.iter_offsets(15).count(), HASH_LIMIT);
     }
 
     #[test]
@@ -302,7 +328,10 @@ mod tests {
     fn index_for_bad_data() {
         let text = b"0123456789abcdef_123456789abcdef";
         assert!(text.len().is_multiple_of(HASH_WINDOW_SIZE));
-        let hash = seed_hash_cpu(&text[1..=16], CpuFlags::default());
+        let hash = seed_hash_cpu(
+            &text[1..=HASH_WINDOW_SIZE].try_into().unwrap(),
+            CpuFlags::default(),
+        );
         let data = text.repeat(100);
         let index = create_delta_index_custom(&data).unwrap();
         let c = index.iter_offsets(hash).count();
